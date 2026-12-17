@@ -45,7 +45,6 @@ if the page returns exactly `limit` items.
 | `/v1/ngos/:id/donors`         | `100` / `100` | Donor UUID, ascending by ID                                                                | `nextCursor: null`                                                      |
 | `/v1/admin/dead-letters`      | `100` / `100` | Dead-letter UUID, newest first                                                             | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
 | `/v1/admin/notification-logs` | `100` / `100` | Log UUID, newest first                                                                     | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
-| `/v1/admin/audit-logs`        | `50` / `100`  | `offset` (default `0`, max `50000`), newest first                                          | Stop when `hasMore` is `false`.                                         |
 | `/v1/ngo-applications`        | `100` / `100` | `offset` (default `0`, max `10000`). Advance by the number of items returned in each page. | Stop on an empty page or when the next offset reaches `total`.          |
 
 - `GET /v1/ngos/:id` embeds up to 10 recent streams and returns
@@ -73,49 +72,77 @@ METHOD:URL:TIMESTAMP:BODY_HASH
 
 ## Admin
 
-### `GET /v1/admin/audit-logs`
+### `PATCH /v1/admin/notification-endpoints/:id`
 
-Lists admin audit log entries in reverse chronological order (`createdAt` descending, `id` descending).
+Updates an existing webhook notification endpoint. Rotating `secret` preserves the previous secret for the overlap window (`previousSecretExpiresAt`) so receivers can verify both signatures during rollout.
 
 #### Authentication
 
 Requires **Admin signature** headers (`x-admin-address`, `x-admin-signature`, `x-admin-timestamp`).
 
-#### Query Parameters
+#### Path Parameters
 
-| Parameter      | Type      | Default | Constraints / Description                                                 |
-| -------------- | --------- | ------- | ------------------------------------------------------------------------- |
-| `adminAddress` | `string`  | —       | Optional Stellar public key (`^G[A-Z2-7]{55}$`) to filter by admin actor. |
-| `action`       | `string`  | —       | Optional action name filter (`1`–`100` chars).                            |
-| `targetId`     | `string`  | —       | Optional target resource identifier filter (`1`–`200` chars).             |
-| `limit`        | `integer` | `50`    | Page size (`1`–`100`).                                                    |
-| `offset`       | `integer` | `0`     | Offset into matching rows (`0`–`50000`).                                  |
+| Parameter | Type            | Description               |
+| --------- | --------------- | ------------------------- |
+| `id`      | `string` (UUID) | Notification endpoint ID. |
+
+#### Request Body
+
+At least one field must be provided (unknown fields are rejected):
+
+| Field        | Type       | Constraints / Description                                                         |
+| ------------ | ---------- | --------------------------------------------------------------------------------- |
+| `url`        | `string`   | Valid safe webhook `http(s)` URL (max `2048` chars).                              |
+| `secret`     | `string`   | Signing secret (`1`–`4096` chars). Triggers secret rotation overlap when changed. |
+| `eventTypes` | `string[]` | Array of subscribed notification event types.                                     |
+| `enabled`    | `boolean`  | Enable or pause deliveries to this endpoint.                                      |
 
 #### Sample Response (`200 OK`)
 
 ```json
 {
-  "entries": [
-    {
-      "id": "b6c7a8d0-1234-4f56-9abc-1234567890ef",
-      "adminAddress": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
-      "action": "ngo.verify",
-      "targetId": "f1e2d3c4-5678-49ab-8cde-0987654321ab",
-      "metadata": { "verified": true },
-      "createdAt": "2026-12-17T12:00:00.000Z"
-    }
-  ],
-  "total": 1,
-  "limit": 50,
-  "offset": 0,
-  "hasMore": false
+  "id": "e1a2b3c4-5678-49ab-8cde-0987654321ab",
+  "url": "https://hooks.example.org/streamgive",
+  "eventTypes": ["stream.created", "stream.withdrawn"],
+  "enabled": true,
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "updatedAt": "2026-12-17T13:00:00.000Z",
+  "previousSecretExpiresAt": "2026-12-18T13:00:00.000Z"
 }
 ```
 
 #### Errors
 
-| Status | Code / Body                                                                           | When                                                                |
-| ------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `400`  | `{ "code": "VALIDATION_ERROR", "error": "Invalid query parameters", "details": ... }` | Invalid `adminAddress`, `action`, `targetId`, `limit`, or `offset`. |
-| `401`  | `{ "error": "unauthorized" }`                                                         | Missing, expired, or invalid admin signature headers.               |
-| `503`  | `{ "error": "service_unavailable" }`                                                  | Database or admin verifier unavailable.                             |
+| Status | Body                                 | When                                                     |
+| ------ | ------------------------------------ | -------------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }`     | Invalid UUID, empty/invalid body, or unsafe webhook URL. |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers.    |
+| `404`  | `{ "error": "not_found" }`           | Notification endpoint does not exist.                    |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.                  |
+
+### `DELETE /v1/admin/notification-endpoints/:id`
+
+Deletes a webhook notification endpoint and records an admin audit log entry.
+
+#### Authentication
+
+Requires **Admin signature** headers (`x-admin-address`, `x-admin-signature`, `x-admin-timestamp`).
+
+#### Path Parameters
+
+| Parameter | Type            | Description               |
+| --------- | --------------- | ------------------------- |
+| `id`      | `string` (UUID) | Notification endpoint ID. |
+
+#### Response (`204 No Content`)
+
+Returns an empty body with HTTP status `204`.
+
+#### Errors
+
+| Status | Body                                 | When                                                  |
+| ------ | ------------------------------------ | ----------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }`     | Invalid UUID in `id`.                                 |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers. |
+| `404`  | `{ "error": "not_found" }`           | Notification endpoint does not exist.                 |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.               |

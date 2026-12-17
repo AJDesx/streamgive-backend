@@ -306,91 +306,100 @@ export async function donorRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 CSV stream; 400 invalid address; 404 `{ error: "not_found" }`.
    */
-  app.get('/donors/:address/streams.csv', async (request, reply) => {
-    const parsedParams = addressParamSchema.safeParse(request.params);
-    if (!parsedParams.success) {
-      return reply.code(400).send({ error: 'invalid_request' });
-    }
+  app.get(
+    '/donors/:address/streams.csv',
+    {
+      schema: {
+        tags: ['Donors'],
+        summary: 'Export donor streams as CSV',
+      },
+    },
+    async (request, reply) => {
+      const parsedParams = addressParamSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
 
-    const donor = await prisma.donor.findUnique({
-      where: { address: parsedParams.data.address },
-    });
+      const donor = await prisma.donor.findUnique({
+        where: { address: parsedParams.data.address },
+      });
 
-    if (!donor) {
-      return reply.code(404).send({ error: 'not_found' });
-    }
+      if (!donor) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
 
-    const headers = [
-      'id',
-      'onChainId',
-      'ngoId',
-      'ngoName',
-      'ngoAddress',
-      'tokenAddress',
-      'rate',
-      'lastRate',
-      'balance',
-      'withdrawn',
-      'status',
-      'createdTxHash',
-      'createdAt',
-      'updatedAt',
-    ];
+      const headers = [
+        'id',
+        'onChainId',
+        'ngoId',
+        'ngoName',
+        'ngoAddress',
+        'tokenAddress',
+        'rate',
+        'lastRate',
+        'balance',
+        'withdrawn',
+        'status',
+        'createdTxHash',
+        'createdAt',
+        'updatedAt',
+      ];
 
-    reply.header('content-type', 'text/csv; charset=utf-8');
-    reply.header(
-      'content-disposition',
-      `attachment; filename="donor-${parsedParams.data.address}-streams.csv"`,
-    );
+      reply.header('content-type', 'text/csv; charset=utf-8');
+      reply.header(
+        'content-disposition',
+        `attachment; filename="donor-${parsedParams.data.address}-streams.csv"`,
+      );
 
-    const csv = Readable.from(
-      (async function* () {
-        yield `${headers.map(escapeCsvField).join(',')}\r\n`;
-        let cursor: string | undefined;
+      const csv = Readable.from(
+        (async function* () {
+          yield `${headers.map(escapeCsvField).join(',')}\r\n`;
+          let cursor: string | undefined;
 
-        while (true) {
-          const streams = await prisma.stream.findMany({
-            where: { donorId: donor.id },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            take: STREAMS_CSV_BATCH_SIZE,
-            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-            include: {
-              ngo: { select: { id: true, name: true, displayName: true, ownerAddress: true } },
-            },
-          });
+          while (true) {
+            const streams = await prisma.stream.findMany({
+              where: { donorId: donor.id },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: STREAMS_CSV_BATCH_SIZE,
+              ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+              include: {
+                ngo: { select: { id: true, name: true, displayName: true, ownerAddress: true } },
+              },
+            });
 
-          if (streams.length === 0) break;
+            if (streams.length === 0) break;
 
-          for (const stream of streams) {
-            const ngoName = stream.ngo.displayName || stream.ngo.name || '';
-            const row = [
-              stream.id,
-              stream.onChainId.toString(),
-              stream.ngoId,
-              ngoName,
-              stream.ngo.ownerAddress,
-              stream.tokenAddress,
-              stream.rate,
-              stream.lastRate ?? '',
-              stream.balance,
-              stream.withdrawn,
-              stream.status,
-              stream.createdTxHash ?? '',
-              stream.createdAt.toISOString(),
-              stream.updatedAt.toISOString(),
-            ];
-            yield `${row.map(escapeCsvField).join(',')}\r\n`;
+            for (const stream of streams) {
+              const ngoName = stream.ngo.displayName || stream.ngo.name || '';
+              const row = [
+                stream.id,
+                stream.onChainId.toString(),
+                stream.ngoId,
+                ngoName,
+                stream.ngo.ownerAddress,
+                stream.tokenAddress,
+                stream.rate,
+                stream.lastRate ?? '',
+                stream.balance,
+                stream.withdrawn,
+                stream.status,
+                stream.createdTxHash ?? '',
+                stream.createdAt.toISOString(),
+                stream.updatedAt.toISOString(),
+              ];
+              yield `${row.map(escapeCsvField).join(',')}\r\n`;
+            }
+
+            const lastStream = streams.at(-1);
+            if (!lastStream || streams.length < STREAMS_CSV_BATCH_SIZE) break;
+            cursor = lastStream.id;
           }
+        })(),
+      );
 
-          const lastStream = streams.at(-1);
-          if (!lastStream || streams.length < STREAMS_CSV_BATCH_SIZE) break;
-          cursor = lastStream.id;
-        }
-      })(),
-    );
-
-    return reply.send(csv);
-  });
+      return reply.send(csv);
+    },
+  );
 
   /**
    * Lists the stored events of all of a donor's streams in one feed, newest first.
@@ -400,57 +409,66 @@ export async function donorRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 `{ events: StreamEvent[], hasMore: boolean, nextCursor: string | null }` with `streamId` as a string; 400 invalid address, query or unknown cursor; 404 `{ error: "not_found" }` for an unknown donor.
    */
-  app.get('/donors/:address/activity', async (request, reply) => {
-    const parsedParams = addressParamSchema.safeParse(request.params);
-    const parsedQuery = activityQuerySchema.safeParse(request.query);
-    if (!parsedParams.success || !parsedQuery.success) {
-      return reply.code(400).send({ error: 'invalid_request' });
-    }
-    const { limit, cursor } = parsedQuery.data;
-
-    const donor = await prisma.donor.findUnique({
-      where: { address: parsedParams.data.address },
-      select: { id: true },
-    });
-    if (!donor) {
-      return reply.code(404).send({ error: 'not_found' });
-    }
-
-    // An unknown cursor would silently look like an empty last page.
-    if (cursor) {
-      const cursorEvent = await prisma.streamEvent.findUnique({
-        where: { id: cursor },
-        select: { id: true },
-      });
-      if (!cursorEvent) {
+  app.get(
+    '/donors/:address/activity',
+    {
+      schema: {
+        tags: ['Donors'],
+        summary: 'List activity events for a donor',
+      },
+    },
+    async (request, reply) => {
+      const parsedParams = addressParamSchema.safeParse(request.params);
+      const parsedQuery = activityQuerySchema.safeParse(request.query);
+      if (!parsedParams.success || !parsedQuery.success) {
         return reply.code(400).send({ error: 'invalid_request' });
       }
-    }
+      const { limit, cursor } = parsedQuery.data;
 
-    const streams = await prisma.stream.findMany({
-      where: { donorId: donor.id },
-      select: { onChainId: true },
-    });
-    const rows =
-      streams.length === 0
-        ? []
-        : await prisma.streamEvent.findMany({
-            where: { streamId: { in: streams.map((stream) => stream.onChainId) } },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            take: limit + 1,
-            ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-          });
+      const donor = await prisma.donor.findUnique({
+        where: { address: parsedParams.data.address },
+        select: { id: true },
+      });
+      if (!donor) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
 
-    const hasMore = rows.length > limit;
-    const events = hasMore ? rows.slice(0, limit) : rows;
+      // An unknown cursor would silently look like an empty last page.
+      if (cursor) {
+        const cursorEvent = await prisma.streamEvent.findUnique({
+          where: { id: cursor },
+          select: { id: true },
+        });
+        if (!cursorEvent) {
+          return reply.code(400).send({ error: 'invalid_request' });
+        }
+      }
 
-    return sendPublicCacheable(request, reply, {
-      events: events.map(({ streamId, ...event }) => ({
-        ...event,
-        streamId: streamId === null ? null : streamId.toString(),
-      })),
-      hasMore,
-      nextCursor: hasMore ? (events.at(-1)?.id ?? null) : null,
-    });
-  });
+      const streams = await prisma.stream.findMany({
+        where: { donorId: donor.id },
+        select: { onChainId: true },
+      });
+      const rows =
+        streams.length === 0
+          ? []
+          : await prisma.streamEvent.findMany({
+              where: { streamId: { in: streams.map((stream) => stream.onChainId) } },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: limit + 1,
+              ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+            });
+
+      const hasMore = rows.length > limit;
+      const events = hasMore ? rows.slice(0, limit) : rows;
+
+      return sendPublicCacheable(request, reply, {
+        events: events.map(({ streamId, ...event }) => ({
+          ...event,
+          streamId: streamId === null ? null : streamId.toString(),
+        })),
+        hasMore,
+        nextCursor: hasMore ? (events.at(-1)?.id ?? null) : null,
+      });
+    },
+  );
 }
