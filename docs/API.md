@@ -19,9 +19,10 @@ milliseconds.
 - [HTTP error contract](#http-error-contract)
 - [Caching and conditional requests](#caching-and-conditional-requests)
 - [Integer and amount representation](#integer-and-amount-representation)
+- [Donors](#donors)
+- [Donor email alerts](#donor-email-alerts)
 - [Health and metrics](#health-and-metrics)
 - [NGOs](#ngos)
-- [Donors](#donors)
 - [Streams](#streams)
 - [Admin](#admin)
 
@@ -35,17 +36,18 @@ unchanged while keeping the same filters and sort order. Cursors are exclusive
 UUIDs pointing to the last returned row. Stop when `nextCursor` is `null`, even
 if the page returns exactly `limit` items.
 
-| `GET` endpoint                | Default / max | Cursor / offset semantics                                                                  | End of results / unknown cursor                                         |
-| ----------------------------- | ------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `/v1/streams`                 | `100` / `100` | Stream UUID, newest first                                                                  | `hasMore: false, nextCursor: null`                                      |
-| `/v1/streams/:id/activity`    | `100` / `100` | Event UUID, newest first                                                                   | `hasMore: false, nextCursor: null`. Unknown UUID returns `400`.         |
-| `/v1/donors`                  | `100` / `100` | Donor UUID in the requested ranking                                                        | `nextCursor: null`. Cursor outside ranking returns `400`.               |
-| `/v1/ngos`                    | `100` / `100` | NGO UUID in the selected sort and search                                                   | `nextCursor: null`                                                      |
-| `/v1/ngos/all`                | `100` / `100` | NGO UUID, newest first                                                                     | `nextCursor: null`                                                      |
-| `/v1/ngos/:id/donors`         | `100` / `100` | Donor UUID, ascending by ID                                                                | `nextCursor: null`                                                      |
-| `/v1/admin/dead-letters`      | `100` / `100` | Dead-letter UUID, newest first                                                             | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
-| `/v1/admin/notification-logs` | `100` / `100` | Log UUID, newest first                                                                     | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
-| `/v1/ngo-applications`        | `100` / `100` | `offset` (default `0`, max `10000`). Advance by the number of items returned in each page. | Stop on an empty page or when the next offset reaches `total`.          |
+| `GET` endpoint                 | Default / max | Cursor / offset semantics                                                                  | End of results / unknown cursor                                         |
+| ------------------------------ | ------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `/v1/streams`                  | `100` / `100` | Stream UUID, newest first                                                                  | `hasMore: false, nextCursor: null`                                      |
+| `/v1/streams/:id/activity`     | `100` / `100` | Event UUID, newest first                                                                   | `hasMore: false, nextCursor: null`. Unknown UUID returns `400`.         |
+| `/v1/donors`                   | `100` / `100` | Donor UUID in the requested ranking                                                        | `nextCursor: null`. Cursor outside ranking returns `400`.               |
+| `/v1/donors/:address/activity` | `100` / `100` | Event UUID, newest first                                                                   | `hasMore: false, nextCursor: null`. Unknown UUID returns `400`.         |
+| `/v1/ngos`                     | `100` / `100` | NGO UUID in the selected sort and search                                                   | `nextCursor: null`                                                      |
+| `/v1/ngos/all`                 | `100` / `100` | NGO UUID, newest first                                                                     | `nextCursor: null`                                                      |
+| `/v1/ngos/:id/donors`          | `100` / `100` | Donor UUID, ascending by ID                                                                | `nextCursor: null`                                                      |
+| `/v1/admin/dead-letters`       | `100` / `100` | Dead-letter UUID, newest first                                                             | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
+| `/v1/admin/notification-logs`  | `100` / `100` | Log UUID, newest first                                                                     | `hasMore: false, nextCursor: null`. Unknown UUID returns an empty page. |
+| `/v1/ngo-applications`         | `100` / `100` | `offset` (default `0`, max `10000`). Advance by the number of items returned in each page. | Stop on an empty page or when the next offset reaches `total`.          |
 
 - `GET /v1/ngos/:id` embeds up to 10 recent streams and returns
   `recentStreamsNextCursor` when more exist. Pass it to `GET /v1/streams`
@@ -67,6 +69,225 @@ Both admin and owner signatures sign the same canonical payload string:
 ```text
 METHOD:URL:TIMESTAMP:BODY_HASH
 ```
+
+---
+
+## Donors
+
+### `GET /v1/donors/{address}/ngos`
+
+Lists the distinct NGOs supported by a donor, including stream counts and
+committed and withdrawn totals grouped by token. This endpoint is **Public**.
+
+#### Path Parameters
+
+| Parameter | Type     | Description                          |
+| --------- | -------- | ------------------------------------ |
+| `address` | `string` | Donor's Stellar G... public address. |
+
+#### Sample Response (`200 OK`)
+
+```json
+{
+  "ngos": [
+    {
+      "ngoId": "615297bf-55ff-48ef-a9fe-04ebde4ef80e",
+      "name": "Clean Water Initiative",
+      "displayName": null,
+      "ownerAddress": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+      "verified": true,
+      "streamCount": 1,
+      "activeStreamCount": 1,
+      "totalsByToken": [
+        {
+          "tokenAddress": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+          "committed": "5500000000",
+          "withdrawn": "500000000"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Errors
+
+| Status | Body                             | When                                      |
+| ------ | -------------------------------- | ----------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }` | `address` is not a valid Stellar address. |
+| `404`  | `{ "error": "not_found" }`       | No donor exists for `address`.            |
+
+### `GET /v1/donors/{address}/activity`
+
+Lists the stored events for all of a donor's streams, newest first. This
+endpoint is **Public**.
+
+#### Path Parameters
+
+| Parameter | Type     | Description                          |
+| --------- | -------- | ------------------------------------ |
+| `address` | `string` | Donor's Stellar G... public address. |
+
+#### Query Parameters
+
+| Parameter | Type      | Default | Description                                       |
+| --------- | --------- | ------- | ------------------------------------------------- |
+| `limit`   | `integer` | `100`   | Page size from `1` to `100`.                      |
+| `cursor`  | `string`  | —       | Event UUID from the previous page's `nextCursor`. |
+
+#### Sample Response (`200 OK`)
+
+```json
+{
+  "events": [
+    {
+      "id": "8d1f6c0e-3b2a-4f5e-9c7d-1a2b3c4d5e6f",
+      "type": "created",
+      "streamId": "1234",
+      "ledger": 123450,
+      "txHash": "<TRANSACTION_HASH>",
+      "payload": {
+        "donor": "GDFJHLAXAUMHA4OWPOB4P7YO72AQR2HMIUYFOXLXE2DZGM633K7HZDQP",
+        "ngo": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR"
+      },
+      "createdAt": "2026-12-17T13:00:00.000Z"
+    }
+  ],
+  "hasMore": false,
+  "nextCursor": null
+}
+```
+
+The `streamId` is returned as a string, or `null` for events without a stream.
+When `hasMore` is true, pass `nextCursor` unchanged to request the next page.
+
+#### Errors
+
+| Status | Body                             | When                                                          |
+| ------ | -------------------------------- | ------------------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }` | Invalid `address`, `limit`, `cursor`, or unknown cursor UUID. |
+| `404`  | `{ "error": "not_found" }`       | No donor exists for `address`.                                |
+
+---
+
+## Donor email alerts
+
+### `POST /v1/donors/{address}/email-alerts`
+
+Registers an email address for stream alerts and sends a confirmation link.
+Alerts are not sent until the email is confirmed.
+
+#### Authentication
+
+Requires an **Owner signature** using `x-owner-address`, `x-owner-timestamp`,
+and `x-owner-signature`. The signer must be the same Stellar address as
+`address`. See [shared signing rules](#shared-signing-rules-sep-53).
+
+#### Path Parameters
+
+| Parameter | Type     | Description                          |
+| --------- | -------- | ------------------------------------ |
+| `address` | `string` | Donor's Stellar G... public address. |
+
+#### Request Body
+
+| Field   | Type     | Constraints / Description                  |
+| ------- | -------- | ------------------------------------------ |
+| `email` | `string` | Valid email address, up to 254 characters. |
+
+Unknown body fields are rejected.
+
+```json
+{ "email": "donor@example.org" }
+```
+
+#### Sample Responses
+
+`202 Accepted` when a confirmation email is sent:
+
+```json
+{ "status": "verification_sent" }
+```
+
+`200 OK` when this email is already verified for the donor:
+
+```json
+{ "status": "already_verified" }
+```
+
+#### Errors
+
+| Status | Body                                     | When                                                          |
+| ------ | ---------------------------------------- | ------------------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }`         | Invalid address or email, or an unexpected body field.        |
+| `401`  | `{ "error": "unauthorized" }`            | Missing or invalid owner signature headers.                   |
+| `401`  | `{ "error": "invalid_owner_address" }`   | `x-owner-address` is not a valid Stellar address.             |
+| `401`  | `{ "error": "stale_signature" }`         | Signature timestamp is invalid or outside the allowed window. |
+| `401`  | `{ "error": "timestamp_unit_mismatch" }` | Timestamp is supplied in seconds instead of milliseconds.     |
+| `401`  | `{ "error": "replayed_signature" }`      | The same signature was already used.                          |
+| `403`  | `{ "error": "forbidden" }`               | Signer address does not match the path `address`.             |
+| `502`  | `{ "error": "email_send_failed" }`       | The confirmation email could not be sent.                     |
+| `503`  | `{ "error": "email_not_configured" }`    | Email delivery is not configured.                             |
+
+### `GET /v1/donor-email-alerts/verify`
+
+Displays a confirmation form for the emailed token. This endpoint is
+**Public** and requires no signature; possession of the confirmation token is
+required. Loading the form does not consume the token, which prevents mail
+scanners and link previews from confirming the address.
+
+#### Query Parameters
+
+| Parameter | Type     | Description                                                      |
+| --------- | -------- | ---------------------------------------------------------------- |
+| `token`   | `string` | One-time URL-safe token from the email link (16–128 characters). |
+
+#### Sample Response (`200 OK`)
+
+Returns `text/html; charset=utf-8` containing a confirmation form. The form
+submits the token to `POST /v1/donor-email-alerts/verify`.
+
+```html
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Confirm email alerts</title>
+  <p>Confirm email alerts for your StreamGive streams.</p>
+  <form method="post" action="/v1/donor-email-alerts/verify?token=...">
+    <button type="submit">Confirm</button>
+  </form>
+</html>
+```
+
+#### Errors
+
+| Status | Body                                      | When                |
+| ------ | ----------------------------------------- | ------------------- |
+| `400`  | `{ "error": "invalid_or_expired_token" }` | Token is malformed. |
+
+### `POST /v1/donor-email-alerts/verify`
+
+Confirms the email alert subscription. This endpoint is **Public** and
+requires no signature; possession of the one-time confirmation token is
+required.
+
+#### Query Parameters
+
+| Parameter | Type     | Description                                                      |
+| --------- | -------- | ---------------------------------------------------------------- |
+| `token`   | `string` | One-time URL-safe token from the email link (16–128 characters). |
+
+#### Sample Response (`200 OK`)
+
+```json
+{ "verified": true }
+```
+
+#### Errors
+
+| Status | Body                                      | When                                          |
+| ------ | ----------------------------------------- | --------------------------------------------- |
+| `400`  | `{ "error": "invalid_or_expired_token" }` | Token is malformed, expired, or already used. |
 
 ---
 
