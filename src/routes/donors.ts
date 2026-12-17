@@ -59,64 +59,75 @@ export async function donorRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 `{ donors: DonorWithTotals[], nextCursor: string | null }`; 400 `{ error: "invalid_request" }` for invalid query or cursor.
    */
-  app.get('/donors', async (request, reply) => {
-    const parsedQuery = querySchema.safeParse(request.query);
-    if (!parsedQuery.success) {
-      return reply
-        .code(400)
-        .send({ error: 'invalid_request', details: parsedQuery.error.flatten() });
-    }
-
-    const { sort, order, limit, cursor } = parsedQuery.data;
-    const rows = await prisma.donor.findMany({
-      include: {
-        streams: { select: { balance: true, withdrawn: true, status: true, tokenAddress: true } },
+  app.get(
+    '/donors',
+    {
+      schema: {
+        tags: ['Donors'],
+        summary: 'List donors ranked by giving totals',
       },
-    });
+    },
+    async (request, reply) => {
+      const parsedQuery = querySchema.safeParse(request.query);
+      if (!parsedQuery.success) {
+        return reply
+          .code(400)
+          .send({ error: 'invalid_request', details: parsedQuery.error.flatten() });
+      }
 
-    const ranked = rows
-      .map(({ streams, ...donor }) => ({
-        ...donor,
-        totalCommitted: streams
-          .reduce(
-            (sum, stream) =>
-              stream.status === 'CANCELLED'
-                ? sum + BigInt(stream.withdrawn)
-                : sum + BigInt(stream.balance) + BigInt(stream.withdrawn),
-            0n,
-          )
-          .toString(),
-        committedByToken: committedTotalsByToken(streams),
-        totalWithdrawn: streams
-          .reduce((sum, stream) => sum + BigInt(stream.withdrawn), 0n)
-          .toString(),
-      }))
-      .sort((left, right) => {
-        const leftValue = BigInt(sort === 'committed' ? left.totalCommitted : left.totalWithdrawn);
-        const rightValue = BigInt(
-          sort === 'committed' ? right.totalCommitted : right.totalWithdrawn,
-        );
-        const comparison = leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
-
-        if (comparison !== 0) return order === 'asc' ? comparison : -comparison;
-        return left.id.localeCompare(right.id);
+      const { sort, order, limit, cursor } = parsedQuery.data;
+      const rows = await prisma.donor.findMany({
+        include: {
+          streams: { select: { balance: true, withdrawn: true, status: true, tokenAddress: true } },
+        },
       });
 
-    const cursorIndex = cursor ? ranked.findIndex((donor) => donor.id === cursor) : -1;
-    if (cursor && cursorIndex === -1) {
-      return reply.code(400).send({ error: 'invalid_request' });
-    }
+      const ranked = rows
+        .map(({ streams, ...donor }) => ({
+          ...donor,
+          totalCommitted: streams
+            .reduce(
+              (sum, stream) =>
+                stream.status === 'CANCELLED'
+                  ? sum + BigInt(stream.withdrawn)
+                  : sum + BigInt(stream.balance) + BigInt(stream.withdrawn),
+              0n,
+            )
+            .toString(),
+          committedByToken: committedTotalsByToken(streams),
+          totalWithdrawn: streams
+            .reduce((sum, stream) => sum + BigInt(stream.withdrawn), 0n)
+            .toString(),
+        }))
+        .sort((left, right) => {
+          const leftValue = BigInt(
+            sort === 'committed' ? left.totalCommitted : left.totalWithdrawn,
+          );
+          const rightValue = BigInt(
+            sort === 'committed' ? right.totalCommitted : right.totalWithdrawn,
+          );
+          const comparison = leftValue < rightValue ? -1 : leftValue > rightValue ? 1 : 0;
 
-    const start = cursorIndex + 1;
-    const page = ranked.slice(start, start + limit + 1);
-    const hasMore = page.length > limit;
-    const donors = hasMore ? page.slice(0, limit) : page;
+          if (comparison !== 0) return order === 'asc' ? comparison : -comparison;
+          return left.id.localeCompare(right.id);
+        });
 
-    return sendPublicCacheable(request, reply, {
-      donors,
-      nextCursor: hasMore ? donors[donors.length - 1].id : null,
-    });
-  });
+      const cursorIndex = cursor ? ranked.findIndex((donor) => donor.id === cursor) : -1;
+      if (cursor && cursorIndex === -1) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      const start = cursorIndex + 1;
+      const page = ranked.slice(start, start + limit + 1);
+      const hasMore = page.length > limit;
+      const donors = hasMore ? page.slice(0, limit) : page;
+
+      return sendPublicCacheable(request, reply, {
+        donors,
+        nextCursor: hasMore ? donors[donors.length - 1].id : null,
+      });
+    },
+  );
 
   // Per-donor summary so the dashboard (and other clients) can show donor
   // stats without paging through every stream and summing in the browser.
@@ -127,57 +138,66 @@ export async function donorRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 donor with decimal-string `totalCommitted` and `totalWithdrawn`, plus `activeStreamCount` and `distinctNgoCount`; 400 invalid address; 404 `{ error: "not_found" }`.
    */
-  app.get('/donors/:address', async (request, reply) => {
-    const parsedParams = addressParamSchema.safeParse(request.params);
-    if (!parsedParams.success) {
-      return reply.code(400).send({ error: 'invalid_request' });
-    }
+  app.get(
+    '/donors/:address',
+    {
+      schema: {
+        tags: ['Donors'],
+        summary: 'Get donor giving statistics',
+      },
+    },
+    async (request, reply) => {
+      const parsedParams = addressParamSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
 
-    const donor = await prisma.donor.findUnique({
-      where: { address: parsedParams.data.address },
-      include: {
-        streams: {
-          select: {
-            ngoId: true,
-            balance: true,
-            withdrawn: true,
-            status: true,
-            tokenAddress: true,
+      const donor = await prisma.donor.findUnique({
+        where: { address: parsedParams.data.address },
+        include: {
+          streams: {
+            select: {
+              ngoId: true,
+              balance: true,
+              withdrawn: true,
+              status: true,
+              tokenAddress: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    if (!donor) {
-      return reply.code(404).send({ error: 'not_found' });
-    }
+      if (!donor) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
 
-    const { streams, ...rest } = donor;
+      const { streams, ...rest } = donor;
 
-    // A cancelled stream's remaining balance is no longer committed; only what
-    // it already paid out counts, matching GET /donors.
-    const totalCommitted = streams
-      .reduce(
-        (sum, stream) =>
-          stream.status === 'CANCELLED'
-            ? sum + BigInt(stream.withdrawn)
-            : sum + BigInt(stream.balance) + BigInt(stream.withdrawn),
-        0n,
-      )
-      .toString();
-    const totalWithdrawn = streams
-      .reduce((sum, stream) => sum + BigInt(stream.withdrawn), 0n)
-      .toString();
+      // A cancelled stream's remaining balance is no longer committed; only what
+      // it already paid out counts, matching GET /donors.
+      const totalCommitted = streams
+        .reduce(
+          (sum, stream) =>
+            stream.status === 'CANCELLED'
+              ? sum + BigInt(stream.withdrawn)
+              : sum + BigInt(stream.balance) + BigInt(stream.withdrawn),
+          0n,
+        )
+        .toString();
+      const totalWithdrawn = streams
+        .reduce((sum, stream) => sum + BigInt(stream.withdrawn), 0n)
+        .toString();
 
-    return sendPublicCacheable(request, reply, {
-      ...rest,
-      totalCommitted,
-      committedByToken: committedTotalsByToken(streams),
-      totalWithdrawn,
-      activeStreamCount: streams.filter((stream) => stream.status === 'ACTIVE').length,
-      distinctNgoCount: new Set(streams.map((stream) => stream.ngoId)).size,
-    });
-  });
+      return sendPublicCacheable(request, reply, {
+        ...rest,
+        totalCommitted,
+        committedByToken: committedTotalsByToken(streams),
+        totalWithdrawn,
+        activeStreamCount: streams.filter((stream) => stream.status === 'ACTIVE').length,
+        distinctNgoCount: new Set(streams.map((stream) => stream.ngoId)).size,
+      });
+    },
+  );
 
   /**
    * Lists the distinct NGOs a donor supports, with stream counts and committed/withdrawn

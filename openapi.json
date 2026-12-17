@@ -344,7 +344,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "NGOs"
+        ],
+        "summary": "List streams paying an NGO"
       }
     },
     "/v1/ngos/{id}/profile": {
@@ -363,7 +367,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "NGOs"
+        ],
+        "summary": "Update NGO public profile"
       }
     },
     "/v1/ngos/{id}/withdrawals.csv": {
@@ -382,7 +390,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "NGOs"
+        ],
+        "summary": "Export NGO withdrawals as CSV"
       }
     },
     "/v1/donors": {
@@ -391,7 +403,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donors"
+        ],
+        "summary": "List donors ranked by giving totals"
       }
     },
     "/v1/donors/{address}/email-alerts": {
@@ -410,7 +426,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donor Alerts"
+        ],
+        "summary": "Register a donor email for stream alerts"
       }
     },
     "/v1/donor-email-alerts/verify": {
@@ -419,14 +439,22 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donor Alerts"
+        ],
+        "summary": "Show donor email alert confirmation form"
       },
       "post": {
         "responses": {
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donor Alerts"
+        ],
+        "summary": "Verify donor email alert subscription"
       }
     },
     "/v1/donor-email-alerts/unsubscribe": {
@@ -435,14 +463,22 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donor Alerts"
+        ],
+        "summary": "Unsubscribe from donor email alerts via link"
       },
       "post": {
         "responses": {
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donor Alerts"
+        ],
+        "summary": "Unsubscribe from donor email alerts (one-click)"
       }
     },
     "/v1/donors/{address}": {
@@ -461,7 +497,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donors"
+        ],
+        "summary": "Get donor giving statistics"
       }
     },
     "/v1/donors/{address}/ngos": {
