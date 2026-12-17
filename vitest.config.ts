@@ -15,6 +15,9 @@ const unitTests = [
   'test/withTimeout.test.ts',
   'test/routes/serializeStream.test.ts',
   'test/routes/escapeCsvField.test.ts',
+  'test/routes/ngoName.test.ts',
+  'test/routes/applicationChallengeMessage.test.ts',
+  'test/notifications/donorAlerts.test.ts',
   'test/scripts/replayDeadLetters.test.ts',
   'test/scripts/rebuildStreams.test.ts',
 ];
