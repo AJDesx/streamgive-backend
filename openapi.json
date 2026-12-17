@@ -32,7 +32,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness check"
       }
     },
     "/v1/health": {
@@ -41,7 +45,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness check"
       }
     },
     "/health/ready": {
@@ -50,7 +58,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness check (DB, RPC, and indexer lag)"
       }
     },
     "/version": {
@@ -325,7 +337,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Update or clear an NGO display name"
       }
     },
     "/v1/ngos/{id}/streams": {
@@ -504,7 +520,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donors"
+        ],
+        "summary": "Export donor streams as CSV"
       }
     },
     "/v1/donors/{address}/activity": {
@@ -523,7 +543,11 @@
           "200": {
             "description": "Default Response"
           }
-        }
+        },
+        "tags": [
+          "Donors"
+        ],
+        "summary": "List activity events for a donor"
       }
     },
     "/v1/streams": {
