@@ -273,48 +273,57 @@ export async function ngoRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 `{ streams: Stream[], hasMore: boolean, nextCursor: string | null }`; 400 invalid id, query or unknown cursor; 404 `{ error: "not_found" }`.
    */
-  app.get('/ngos/:id/streams', async (request, reply) => {
-    const parsedParams = idParamSchema.safeParse(request.params);
-    const parsedQuery = ngoStreamsQuerySchema.safeParse(request.query);
-    if (!parsedParams.success || !parsedQuery.success) {
-      return reply.code(400).send({ error: 'invalid_request' });
-    }
-    const { status, limit, cursor } = parsedQuery.data;
-    const ngoId = parsedParams.data.id;
-
-    const ngo = await prisma.ngo.findUnique({ where: { id: ngoId }, select: { id: true } });
-    if (!ngo) {
-      return reply.code(404).send({ error: 'not_found' });
-    }
-
-    // A cursor that is not one of this NGO's streams would look like an empty last page.
-    if (cursor) {
-      const cursorStream = await prisma.stream.findFirst({
-        where: { id: cursor, ngoId },
-        select: { id: true },
-      });
-      if (!cursorStream) {
+  app.get(
+    '/ngos/:id/streams',
+    {
+      schema: {
+        tags: ['NGOs'],
+        summary: 'List streams paying an NGO',
+      },
+    },
+    async (request, reply) => {
+      const parsedParams = idParamSchema.safeParse(request.params);
+      const parsedQuery = ngoStreamsQuerySchema.safeParse(request.query);
+      if (!parsedParams.success || !parsedQuery.success) {
         return reply.code(400).send({ error: 'invalid_request' });
       }
-    }
+      const { status, limit, cursor } = parsedQuery.data;
+      const ngoId = parsedParams.data.id;
 
-    const rows = await prisma.stream.findMany({
-      where: { ngoId, ...(status ? { status } : {}) },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-      ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
-      include: ngoStreamInclude,
-    });
+      const ngo = await prisma.ngo.findUnique({ where: { id: ngoId }, select: { id: true } });
+      if (!ngo) {
+        return reply.code(404).send({ error: 'not_found' });
+      }
 
-    const hasMore = rows.length > limit;
-    const streams = hasMore ? rows.slice(0, limit) : rows;
+      // A cursor that is not one of this NGO's streams would look like an empty last page.
+      if (cursor) {
+        const cursorStream = await prisma.stream.findFirst({
+          where: { id: cursor, ngoId },
+          select: { id: true },
+        });
+        if (!cursorStream) {
+          return reply.code(400).send({ error: 'invalid_request' });
+        }
+      }
 
-    return sendPublicCacheable(request, reply, {
-      streams: streams.map(serializeStream),
-      hasMore,
-      nextCursor: hasMore ? (streams.at(-1)?.id ?? null) : null,
-    });
-  });
+      const rows = await prisma.stream.findMany({
+        where: { ngoId, ...(status ? { status } : {}) },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+        include: ngoStreamInclude,
+      });
+
+      const hasMore = rows.length > limit;
+      const streams = hasMore ? rows.slice(0, limit) : rows;
+
+      return sendPublicCacheable(request, reply, {
+        streams: streams.map(serializeStream),
+        hasMore,
+        nextCursor: hasMore ? (streams.at(-1)?.id ?? null) : null,
+      });
+    },
+  );
 
   /**
    * Lists donors who have streams for the specified NGO.
