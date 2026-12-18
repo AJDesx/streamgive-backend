@@ -43,6 +43,12 @@ model Ngo {
   website          String?
   /// Timestamp of the last owner-initiated profile update.
   profileUpdatedAt DateTime? @map("profile_updated_at")
+  /// Metadata URI from the registry's `metadata` event; null until one is seen.
+  metadataUri      String?   @map("metadata_uri")
+  /// Category list from the registry's `catset` event (a JSON array of strings); null until one is seen.
+  categories       Json?
+  /// ISO 3166-1 alpha-2 code from the registry's `cntrycode` event; null until one is seen.
+  countryCode      String?   @map("country_code")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
   streams      Stream[]

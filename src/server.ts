@@ -14,6 +14,8 @@ import { versionRoutePlugin } from './plugins/versionRoute.js';
 import { registerRequestIdHeader, requestIdOptions } from './requestId.js';
 import { adminAuditLogRoutes } from './routes/adminAuditLogs.js';
 import { adminOverviewRoutes } from './routes/adminOverview.js';
+import { adminStreamCompareRoutes } from './routes/adminStreamCompare.js';
+import { adminWebhookDeliveryRoutes } from './routes/adminWebhookDeliveries.js';
 import { deadLetterRoutes } from './routes/deadLetters.js';
 import { donorEmailAlertRoutes } from './routes/donorEmailAlerts.js';
 import { donorRoutes } from './routes/donors.js';
@@ -70,6 +72,8 @@ const V1_ROUTE_PLUGINS = [
   notificationLogRoutes,
   adminAuditLogRoutes,
   adminOverviewRoutes,
+  adminStreamCompareRoutes,
+  adminWebhookDeliveryRoutes,
 ] as const;
 
 /**
