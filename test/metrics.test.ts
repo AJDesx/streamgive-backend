@@ -7,6 +7,7 @@ vi.mock('../src/routes/ngoApplications.js', () => ({
 
 import { buildServer } from '../src/server.js';
 import {
+  recordHttpRequest,
   recordIndexerEventDeadLettered,
   recordIndexerEventProcessed,
   recordIndexerEventsSkipped,
@@ -101,5 +102,32 @@ describe('GET /metrics', () => {
     expect(correct.body).toContain('# TYPE streamgive_http_requests_total counter');
 
     await app.close();
+  });
+
+  it('records HTTP request counters and cumulative duration buckets', () => {
+    recordHttpRequest('POST', '/v1/test-record-http', 201, 0.008);
+    recordHttpRequest('POST', '/v1/test-record-http', 201, 0.3);
+
+    const rendered = renderMetrics();
+    const labelSet = 'method="POST",route="/v1/test-record-http",status_code="201"';
+
+    expect(rendered).toContain(`streamgive_http_requests_total{${labelSet}} 2`);
+    expect(rendered).toContain(`streamgive_http_request_duration_seconds_count{${labelSet}} 2`);
+    expect(rendered).toContain(`streamgive_http_request_duration_seconds_sum{${labelSet}} 0.308`);
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.005"} 0`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.01"} 1`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.25"} 1`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.5"} 2`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="+Inf"} 2`,
+    );
   });
 });
