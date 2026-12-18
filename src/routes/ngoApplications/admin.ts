@@ -129,7 +129,13 @@ export async function ngoApplicationAdminRoutes(app: FastifyInstance): Promise<v
    */
   app.post(
     '/ngo-applications/:id/approve',
-    { preHandler: requireAdminSignature },
+    {
+      preHandler: requireAdminSignature,
+      schema: {
+        tags: ['NGO Applications'],
+        summary: 'Approve a pending NGO application',
+      },
+    },
     async (request, reply) => {
       const reviewedBy = request.headers['x-admin-address'];
       if (typeof reviewedBy !== 'string') {
@@ -209,7 +215,13 @@ export async function ngoApplicationAdminRoutes(app: FastifyInstance): Promise<v
    */
   app.post(
     '/ngo-applications/:id/reject',
-    { preHandler: requireAdminSignature },
+    {
+      preHandler: requireAdminSignature,
+      schema: {
+        tags: ['NGO Applications'],
+        summary: 'Reject a pending NGO application',
+      },
+    },
     async (request, reply) => {
       const reviewedBy = request.headers['x-admin-address'];
       if (typeof reviewedBy !== 'string') {

@@ -25,6 +25,20 @@
     },
     "schemas": {}
   },
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Service health checks"
+    },
+    {
+      "name": "NGOs",
+      "description": "NGO directory and profiles"
+    },
+    {
+      "name": "NGO Applications",
+      "description": "NGO application review and contact verification"
+    }
+  ],
   "paths": {
     "/health": {
       "get": {
@@ -1291,6 +1305,10 @@
     },
     "/v1/ngo-applications/{id}/approve": {
       "post": {
+        "summary": "Approve a pending NGO application",
+        "tags": [
+          "NGO Applications"
+        ],
         "security": [
           {
             "AdminAddress": [],
@@ -1317,6 +1335,10 @@
     },
     "/v1/ngo-applications/{id}/reject": {
       "post": {
+        "summary": "Reject a pending NGO application",
+        "tags": [
+          "NGO Applications"
+        ],
         "security": [
           {
             "AdminAddress": [],
