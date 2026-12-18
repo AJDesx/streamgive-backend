@@ -4,6 +4,7 @@ const unitTests = [
   'test/cacheable.test.ts',
   'test/compression.test.ts',
   'test/config.test.ts',
+  'test/db.test.ts',
   'test/middleware/ownerAuthReplayCache.test.ts',
   'test/middleware/replayStoreSwap.test.ts',
   'test/notifications/escapeHtml.test.ts',
