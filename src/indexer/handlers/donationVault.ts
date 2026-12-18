@@ -1,8 +1,10 @@
-import { scValToNative } from '@stellar/stellar-sdk';
+import { nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 
 import { prisma } from '../../db.js';
 import { logger } from '../../logger.js';
 import { dispatchNotification } from '../../notifications/service.js';
+import { callContract } from '../../stellar/rpc.js';
+import { DONATION_VAULT_CONTRACT_ID } from '../contracts.js';
 import { recordDeadLetter } from '../deadLetter.js';
 import type { ContractEvent } from '../worker.js';
 
@@ -404,13 +406,76 @@ async function handleResume(event: ContractEvent): Promise<void> {
   });
 }
 
+/** The fields of the contract's `get_stream` result that the indexer stores. */
+interface OnChainStream {
+  balance: bigint | number | string;
+  rate: bigint | number | string;
+}
+
+/**
+ * Handles the donation-vault contract's `topup` and `ratemod` events.
+ *
+ * Neither event says how much accrued and settled to the NGO during the same
+ * call, so the new balance and rate cannot be taken from the payload. Instead
+ * the stream is read back with the read-only `get_stream` call and its
+ * `balance` and `rate` are stored. Persists a `StreamEvent` row in the same
+ * transaction. Idempotent: a replay re-reads the current on-chain state and
+ * writes the same values, and an event for a `CANCELLED` stream changes
+ * nothing. A failed contract read throws so the event is retried or
+ * dead-lettered rather than skipped.
+ */
+async function handleStreamRefresh(event: ContractEvent, type: 'topup' | 'ratemod'): Promise<void> {
+  const [, streamIdVal] = event.topic;
+  const onChainId = scValToNative(streamIdVal) as bigint;
+
+  const onChain = await callContract<OnChainStream>(
+    event.contractId?.toString() || DONATION_VAULT_CONTRACT_ID,
+    'get_stream',
+    [nativeToScVal(onChainId, { type: 'u64' })],
+  );
+  const balance = BigInt(onChain.balance).toString();
+  const rate = BigInt(onChain.rate).toString();
+
+  await prisma.$transaction(async (tx) => {
+    const stream = await tx.stream.findUnique({ where: { onChainId } });
+    if (!stream) {
+      logger.warn(
+        { eventId: event.id, streamId: onChainId.toString() },
+        `${type} event received for unknown stream`,
+      );
+      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      return;
+    }
+
+    if (stream.status === 'CANCELLED') {
+      logger.warn(
+        { eventId: event.id, streamId: onChainId.toString() },
+        `ignoring ${type} event for a cancelled stream`,
+      );
+      return;
+    }
+
+    await tx.stream.update({ where: { onChainId }, data: { balance, rate } });
+
+    await tx.streamEvent.create({
+      data: {
+        type,
+        streamId: onChainId,
+        ledger: event.ledger,
+        txHash: event.txHash,
+        payload: { balance, rate },
+      },
+    });
+  });
+}
+
 /**
  * Entry point for all donation-vault contract events. Dispatches on the
  * event's topic to the handler for that on-chain event:
  * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
  * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
- * {@link handleResume}. `topup` and `ratemod` are deliberately
- * unhandled for now (see comment below); any other topic is ignored.
+ * {@link handleResume}, `topup` and `ratemod` → {@link handleStreamRefresh}; any
+ * other topic is ignored.
  */
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {
   const [topicSymbol] = event.topic;
@@ -436,12 +501,7 @@ export async function handleDonationVaultEvent(event: ContractEvent): Promise<vo
       break;
     case 'topup':
     case 'ratemod':
-      // Deliberately unhandled for now: both events only publish the new
-      // amount/rate, not how much accrued and settled to the NGO during
-      // the same call, so the new balance can't be reconstructed from the
-      // event payload alone without either a verified read-only contract
-      // call (get_stream) or duplicating the contract's accrual math here
-      // — both real work, tracked as follow-up rather than guessed at.
+      await handleStreamRefresh(event, topic);
       break;
     default:
       break;

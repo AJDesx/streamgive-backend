@@ -9,6 +9,9 @@ base units unless noted otherwise.
 - [Entity relationship diagram](#entity-relationship-diagram)
 - [DonorEmailAlert](#donoremailalert)
 - [IdempotencyRecord](#idempotencyrecord)
+- [Status values](#status-values)
+  - [`StreamStatus`](#streamstatus)
+  - [`WebhookDeliveryStatus`](#webhookdeliverystatus)
 - [Glossary](#glossary)
 - [Derived statistics](#derived-statistics)
   - [Committed amount rules](#committed-amount-rules)
@@ -148,3 +151,35 @@ for expiry cleanup.
 The same key with a different request-body hash is rejected; an in-progress
 request is reported as such. Records expire after the configured idempotency
 window.
+
+## Status values
+
+### `StreamStatus`
+
+Column `streams.status`. Streams are changed only by the indexer, which applies
+donation-vault contract events. An event that does not fit the current status
+(for example a `pause` for a stream that is not `ACTIVE`) is ignored, so
+replaying an event changes nothing.
+
+| Value       | Meaning                                                            | What moves a row into it                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ACTIVE`    | Funds accrue to the NGO. Default for a new row.                    | The `create` event inserts the stream as `ACTIVE`. A `resume` event moves a `PAUSED` stream back; it clears `pausedAt` and shifts `updatedAt` forward by the paused time. |
+| `PAUSED`    | The donor paused the stream; accrual stops and `pausedAt` is set.  | A `pause` event on an `ACTIVE` stream. It records `pausedAt` and leaves `updatedAt` untouched. A paused stream's remaining time is measured up to `pausedAt`.             |
+| `CANCELLED` | Terminal. Accrued funds went to the NGO and the rest was refunded. | A `cancel` event, from any other status. A cancelled stream ignores later `withdraw`, `pause`, `resume` and repeated `cancel` events.                                     |
+
+`pausedAt` is `null` unless the status is `PAUSED`.
+
+### `WebhookDeliveryStatus`
+
+Column `webhook_deliveries.status`. One row is one queued delivery of one
+notification to one webhook destination. The worker retries a `PENDING` row
+until it succeeds or uses up `maxAttempts` (5).
+
+| Value       | Meaning                                                | What moves a row into it                                                                                                                                                                                                                           |
+| ----------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PENDING`   | Waiting for a first attempt or for a retry. Default.   | The row is queued when a notification is sent. It also stays or returns to `PENDING` after a failed attempt that leaves attempts to spare; `nextAttemptAt` is set with an exponential backoff (1 second doubling, capped at 1 hour).               |
+| `SUCCEEDED` | Terminal. The destination accepted the delivery.       | An attempt succeeds. `completedAt` is set and `lastError` is cleared.                                                                                                                                                                              |
+| `FAILED`    | Terminal. The delivery is given up and is not retried. | A failed attempt is the last one allowed (`attempts` has reached `maxAttempts`), or the worker finds a `PENDING` row at `maxAttempts` whose lease has expired, which means the process crashed mid-attempt. `lastError` and `completedAt` are set. |
+
+`SUCCEEDED` and `FAILED` rows are never attempted again. While an attempt runs
+the row stays `PENDING` with `lockedUntil` set, so other instances skip it.

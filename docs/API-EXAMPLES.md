@@ -34,6 +34,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [Impact](#impact)
 - [Indexer](#indexer)
 - [NGO applications](#ngo-applications)
+- [Donor email alerts](#donor-email-alerts)
 - [Admin dead letters](#admin-dead-letters)
 - [Conditional requests](#conditional-requests)
 
