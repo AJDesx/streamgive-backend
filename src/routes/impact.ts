@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { prisma } from '../db.js';
+import { DAY_MS } from '../common/time.js';
 import { sendPublicCacheable } from './cacheable.js';
 import { getPublicNgoName } from './ngoName.js';
 import { committedTotalsByToken } from './tokenTotals.js';
@@ -13,7 +14,6 @@ const paramsSchema = z.object({ ngoId: z.string().uuid() });
 export const MAX_TIMESERIES_DAYS = 90;
 /** Range used when `from`/`to` are omitted: the last 30 days, ending today (UTC). */
 const DEFAULT_TIMESERIES_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SHARE_PERCENT_SCALE = 1_000_000_000_000n;
 
 const isoDate = z
@@ -78,8 +78,7 @@ export function resolveTimeseriesRange(
   now: Date = new Date(),
 ): { from: string; to: string } | { error: 'invalid_range' | 'range_too_large' } {
   const spanOffset = DEFAULT_TIMESERIES_DAYS - 1;
-  const to =
-    query.to ?? (query.from ? shiftUtcDay(query.from, spanOffset) : utcDay(now));
+  const to = query.to ?? (query.from ? shiftUtcDay(query.from, spanOffset) : utcDay(now));
   const from = query.from ?? shiftUtcDay(to, -spanOffset);
 
   const days = (parseUtcDayMs(to) - parseUtcDayMs(from)) / DAY_MS + 1;

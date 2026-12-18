@@ -2,12 +2,14 @@ import { xdr } from '@stellar/stellar-sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../src/notifications/service.js', () => ({ dispatchNotification: vi.fn() }));
+vi.mock('../../src/stellar/rpc.js', () => ({ callContract: vi.fn() }));
 
 import { prisma } from '../../src/db.js';
 import { handleDonationVaultEvent } from '../../src/indexer/handlers/donationVault.js';
 import { handleNgoRegistryEvent } from '../../src/indexer/handlers/ngoRegistry.js';
 import { logger } from '../../src/logger.js';
 import { dispatchNotification } from '../../src/notifications/service.js';
+import { callContract } from '../../src/stellar/rpc.js';
 import { fakeAddress, resetDb } from '../helpers/db.js';
 import {
   addressScVal,
@@ -22,6 +24,7 @@ describe('handleDonationVaultEvent', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.mocked(dispatchNotification).mockClear();
+    vi.mocked(callContract).mockReset();
     await resetDb();
   });
 
@@ -268,7 +271,7 @@ describe('handleDonationVaultEvent', () => {
     expect(stream?.updatedAt.toISOString()).toBe(new Date(onChainTime).toISOString());
   });
 
-  it('ignores a topup event rather than corrupting balance (documented gap)', async () => {
+  it('refreshes balance and rate from get_stream on a topup event', async () => {
     const donorRow = await prisma.donor.create({ data: { address: fakeAddress('J') } });
     const ngoRow = await prisma.ngo.create({
       data: { ownerAddress: fakeAddress('K'), name: 'NGO K' },
@@ -284,17 +287,20 @@ describe('handleDonationVaultEvent', () => {
         withdrawn: '0',
       },
     });
+    vi.mocked(callContract).mockResolvedValue({ balance: 1450n, rate: 10n });
 
     await handleDonationVaultEvent(
       makeEvent([symbolScVal('topup'), u64ScVal(4n)], i128ScVal(500n)),
     );
 
+    expect(callContract).toHaveBeenCalledOnce();
+    expect(vi.mocked(callContract).mock.calls[0][1]).toBe('get_stream');
     const stream = await prisma.stream.findUnique({ where: { onChainId: 4n } });
-    expect(stream?.balance).toBe('1000'); // unchanged — see the handler's comment
+    expect(stream?.balance).toBe('1450'); // the read, not the event's 500
+    expect(stream?.rate).toBe('10');
 
-    // topup is intentionally unhandled — no StreamEvent row should be written.
     const streamEvent = await prisma.streamEvent.findFirst({ where: { type: 'topup' } });
-    expect(streamEvent).toBeNull();
+    expect(streamEvent?.payload).toEqual({ balance: '1450', rate: '10' });
   });
 
   it('is idempotent when the same created event is replayed', async () => {
@@ -377,7 +383,7 @@ describe('handleDonationVaultEvent', () => {
     expect(deadLetter?.error).toContain(`unknown stream: ${unknownOnChainId}`);
   });
 
-  it('leaves a stream untouched on a ratemod event (documented gap)', async () => {
+  it('refreshes balance and rate from get_stream on a ratemod event', async () => {
     const donorRow = await prisma.donor.create({ data: { address: fakeAddress('M') } });
     const ngoRow = await prisma.ngo.create({
       data: { ownerAddress: fakeAddress('N'), name: 'NGO N' },
@@ -394,20 +400,84 @@ describe('handleDonationVaultEvent', () => {
         status: 'ACTIVE',
       },
     });
+    // The balance differs from the stored one because accrual settled when the rate changed.
+    vi.mocked(callContract).mockResolvedValue({ balance: 940n, rate: 25n });
 
-    // ratemod carries the stream's new rate. 25 is deliberately different
-    // from the stored 10, so if the handler ever starts applying it the
-    // assertions below fail instead of passing by coincidence. Unlike a
-    // fresh stream, this one already has `withdrawn` accrued — that field
-    // isn't in the payload either, so it must survive the event verbatim.
     await handleDonationVaultEvent(
       makeEvent([symbolScVal('ratemod'), u64ScVal(5n)], i128ScVal(25n)),
     );
 
     const stream = await prisma.stream.findUnique({ where: { onChainId: 5n } });
-    expect(stream?.rate).toBe('10');
-    expect(stream?.balance).toBe('1000');
+    expect(stream?.rate).toBe('25');
+    expect(stream?.balance).toBe('940');
     expect(stream?.withdrawn).toBe('300');
+    expect(await prisma.streamEvent.count({ where: { type: 'ratemod' } })).toBe(1);
+  });
+
+  it('dead-letters a topup event for an unknown stream', async () => {
+    vi.mocked(callContract).mockResolvedValue({ balance: 1n, rate: 1n });
+
+    await handleDonationVaultEvent(
+      makeEvent([symbolScVal('topup'), u64ScVal(999n)], i128ScVal(500n)),
+    );
+
+    const deadLetter = await prisma.indexerDeadLetter.findFirst();
+    expect(deadLetter?.error).toContain('unknown stream: 999');
+    expect(await prisma.streamEvent.count({ where: { type: 'topup' } })).toBe(0);
+  });
+
+  it('leaves a cancelled stream untouched on a topup event', async () => {
+    const donorRow = await prisma.donor.create({ data: { address: fakeAddress('S') } });
+    const ngoRow = await prisma.ngo.create({
+      data: { ownerAddress: fakeAddress('T'), name: 'NGO T' },
+    });
+    await prisma.stream.create({
+      data: {
+        onChainId: 6n,
+        donorId: donorRow.id,
+        ngoId: ngoRow.id,
+        tokenAddress: fakeAddress('U'),
+        rate: '0',
+        balance: '0',
+        withdrawn: '100',
+        status: 'CANCELLED',
+      },
+    });
+    vi.mocked(callContract).mockResolvedValue({ balance: 500n, rate: 10n });
+
+    await handleDonationVaultEvent(
+      makeEvent([symbolScVal('topup'), u64ScVal(6n)], i128ScVal(500n)),
+    );
+
+    const stream = await prisma.stream.findUnique({ where: { onChainId: 6n } });
+    expect(stream?.balance).toBe('0');
+    expect(await prisma.streamEvent.count({ where: { type: 'topup' } })).toBe(0);
+  });
+
+  it('throws and leaves the stream unchanged when get_stream fails', async () => {
+    const donorRow = await prisma.donor.create({ data: { address: fakeAddress('V') } });
+    const ngoRow = await prisma.ngo.create({
+      data: { ownerAddress: fakeAddress('W'), name: 'NGO W' },
+    });
+    await prisma.stream.create({
+      data: {
+        onChainId: 7n,
+        donorId: donorRow.id,
+        ngoId: ngoRow.id,
+        tokenAddress: fakeAddress('X'),
+        rate: '10',
+        balance: '1000',
+        withdrawn: '0',
+      },
+    });
+    vi.mocked(callContract).mockRejectedValue(new Error('rpc down'));
+
+    await expect(
+      handleDonationVaultEvent(makeEvent([symbolScVal('topup'), u64ScVal(7n)], i128ScVal(500n))),
+    ).rejects.toThrow('rpc down');
+
+    const stream = await prisma.stream.findUnique({ where: { onChainId: 7n } });
+    expect(stream?.balance).toBe('1000');
   });
 
   it('does not re-apply accrued to withdrawn on a duplicated cancel event (#266)', async () => {

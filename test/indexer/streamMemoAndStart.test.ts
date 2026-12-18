@@ -34,7 +34,9 @@ describe('stream memo and delayed start from the created event', () => {
   });
 
   it('stores the memo and the start time', async () => {
-    await handleDonationVaultEvent(created(1n, stringScVal('Monthly gift'), u64ScVal(1_800_000_000n)));
+    await handleDonationVaultEvent(
+      created(1n, stringScVal('Monthly gift'), u64ScVal(1_800_000_000n)),
+    );
 
     const stream = await prisma.stream.findUnique({ where: { onChainId: 1n } });
     expect(stream?.memo).toBe('Monthly gift');
@@ -71,9 +73,7 @@ describe('stream memo and delayed start from the created event', () => {
   it('keeps the stored values when the same event is replayed', async () => {
     const event = created(6n, stringScVal('First'), u64ScVal(1_800_000_000n));
     await handleDonationVaultEvent(event);
-    await handleDonationVaultEvent(
-      created(6n, stringScVal('Different'), u64ScVal(1_900_000_000n)),
-    );
+    await handleDonationVaultEvent(created(6n, stringScVal('Different'), u64ScVal(1_900_000_000n)));
 
     const stream = await prisma.stream.findUnique({ where: { onChainId: 6n } });
     expect(stream?.memo).toBe('First');
@@ -94,7 +94,10 @@ describe('stream memo and delayed start from the created event', () => {
 
     const list = await app.inject({ method: 'GET', url: '/v1/streams' });
     const byId = new Map(
-      (list.json().streams as { onChainId: string; memo: string | null }[]).map((s) => [s.onChainId, s.memo]),
+      (list.json().streams as { onChainId: string; memo: string | null }[]).map((s) => [
+        s.onChainId,
+        s.memo,
+      ]),
     );
     expect(byId.get('7')).toBe('Hello');
     expect(byId.get('8')).toBeNull();

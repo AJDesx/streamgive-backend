@@ -7,9 +7,13 @@ vi.mock('../src/routes/ngoApplications.js', () => ({
 
 import { buildServer } from '../src/server.js';
 import {
+  recordHttpRequest,
   recordIndexerEventDeadLettered,
   recordIndexerEventProcessed,
   recordIndexerEventsSkipped,
+  recordIndexerEventUnknownContract,
+  recordIndexerPosition,
+  recordNotificationDelivery,
   renderMetrics,
 } from '../src/metrics.js';
 
@@ -53,7 +57,7 @@ describe('GET /metrics', () => {
     await app.close();
   });
 
-  it('increments processed, dead-lettered, and skipped indexer counters', () => {
+  it('increments processed, dead-lettered, skipped, and unknown-contract indexer counters', () => {
     const before = renderMetrics();
     const value = (metrics: string, name: string) =>
       Number(metrics.match(new RegExp(`^${name} (\\d+)$`, 'm'))?.[1]);
@@ -61,6 +65,7 @@ describe('GET /metrics', () => {
     recordIndexerEventProcessed();
     recordIndexerEventDeadLettered();
     recordIndexerEventsSkipped();
+    recordIndexerEventUnknownContract();
 
     const after = renderMetrics();
     expect(value(after, 'streamgive_indexer_events_processed_total')).toBe(
@@ -72,6 +77,49 @@ describe('GET /metrics', () => {
     expect(value(after, 'streamgive_indexer_events_skipped_total')).toBe(
       value(before, 'streamgive_indexer_events_skipped_total') + 1,
     );
+    expect(value(after, 'streamgive_indexer_events_unknown_contract_total')).toBe(
+      value(before, 'streamgive_indexer_events_unknown_contract_total') + 1,
+    );
+  });
+
+  it('records checkpoint, latest ledger, and non-negative lag across positions', () => {
+    const value = (metrics: string, name: string) =>
+      Number(metrics.match(new RegExp(`^${name} (\\d+)$`, 'm'))?.[1]);
+
+    recordIndexerPosition(100, 125);
+    const lagging = renderMetrics();
+    expect(value(lagging, 'streamgive_indexer_checkpoint_ledger')).toBe(100);
+    expect(value(lagging, 'streamgive_indexer_latest_ledger')).toBe(125);
+    expect(value(lagging, 'streamgive_indexer_lag_ledgers')).toBe(25);
+
+    recordIndexerPosition(140, 125);
+    const caughtUp = renderMetrics();
+    expect(value(caughtUp, 'streamgive_indexer_checkpoint_ledger')).toBe(140);
+    expect(value(caughtUp, 'streamgive_indexer_latest_ledger')).toBe(125);
+    expect(value(caughtUp, 'streamgive_indexer_lag_ledgers')).toBe(0);
+
+    recordIndexerPosition(0, 0);
+  });
+
+  it('records notification delivery success and failure series separately', () => {
+    const before = renderMetrics();
+    const deliveryValue = (metrics: string, outcome: 'success' | 'failure') =>
+      Number(
+        metrics.match(
+          new RegExp(
+            `^streamgive_notification_deliveries_total\\{outcome="${outcome}"\\} (\\d+)$`,
+            'm',
+          ),
+        )?.[1],
+      );
+
+    recordNotificationDelivery('success');
+    recordNotificationDelivery('success');
+    recordNotificationDelivery('failure');
+
+    const after = renderMetrics();
+    expect(deliveryValue(after, 'success')).toBe(deliveryValue(before, 'success') + 2);
+    expect(deliveryValue(after, 'failure')).toBe(deliveryValue(before, 'failure') + 1);
   });
 
   it('requires the configured bearer token on /metrics', async () => {
@@ -101,5 +149,32 @@ describe('GET /metrics', () => {
     expect(correct.body).toContain('# TYPE streamgive_http_requests_total counter');
 
     await app.close();
+  });
+
+  it('records HTTP request counters and cumulative duration buckets', () => {
+    recordHttpRequest('POST', '/v1/test-record-http', 201, 0.008);
+    recordHttpRequest('POST', '/v1/test-record-http', 201, 0.3);
+
+    const rendered = renderMetrics();
+    const labelSet = 'method="POST",route="/v1/test-record-http",status_code="201"';
+
+    expect(rendered).toContain(`streamgive_http_requests_total{${labelSet}} 2`);
+    expect(rendered).toContain(`streamgive_http_request_duration_seconds_count{${labelSet}} 2`);
+    expect(rendered).toContain(`streamgive_http_request_duration_seconds_sum{${labelSet}} 0.308`);
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.005"} 0`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.01"} 1`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.25"} 1`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="0.5"} 2`,
+    );
+    expect(rendered).toContain(
+      `streamgive_http_request_duration_seconds_bucket{${labelSet},le="+Inf"} 2`,
+    );
   });
 });
