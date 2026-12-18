@@ -8,6 +8,7 @@ base units unless noted otherwise.
 
 - [Entity relationship diagram](#entity-relationship-diagram)
 - [DonorEmailAlert](#donoremailalert)
+- [IdempotencyRecord](#idempotencyrecord)
 - [Glossary](#glossary)
 - [Derived statistics](#derived-statistics)
   - [Committed amount rules](#committed-amount-rules)
@@ -81,6 +82,14 @@ erDiagram
         datetime createdAt
         datetime updatedAt
     }
+    IdempotencyRecord {
+        string key PK
+        string requestHash
+        int statusCode
+        json response
+        datetime createdAt
+        datetime expiresAt
+    }
 ```
 
 ## DonorEmailAlert
@@ -112,3 +121,30 @@ can be registered once per donor. `verificationTokenHash` and
 sends a confirmation link. Confirming sets `verifiedAt` and clears the token
 fields. The unsubscribe link deletes the row. See
 [Data retention](DATA-RETENTION.md) for how long rows are kept.
+
+## IdempotencyRecord
+
+Table `idempotency_records`. Stores the result of a write request that includes
+an `Idempotency-Key` header, so a retry can receive the original response
+instead of repeating the write. The key combines the request scope and client
+key, such as `ngo-applications:<client-key>`.
+
+| Field         | Type        | Description                                                           |
+| ------------- | ----------- | --------------------------------------------------------------------- |
+| `key`         | `string`    | Primary key containing the scope and client-provided idempotency key. |
+| `requestHash` | `string`    | SHA-256 of the request body; detects reuse with a different body.     |
+| `statusCode`  | `int?`      | Original response status; `null` while the first request is running. |
+| `response`    | `Json?`     | Original response body, stored for replay.                            |
+| `createdAt`   | `datetime`  | When the record was created.                                          |
+| `expiresAt`   | `datetime`  | When the stored result expires.                                       |
+
+**Relations.** None. The record is a request-level cache and has no foreign
+keys or Prisma relations to the resource affected by the write.
+
+**Constraints and indexes.** `key` is the primary key. `expiresAt` is indexed
+for expiry cleanup.
+
+**Lifecycle.** A completed request stores its status and response for replay.
+The same key with a different request-body hash is rejected; an in-progress
+request is reported as such. Records expire after the configured idempotency
+window.
