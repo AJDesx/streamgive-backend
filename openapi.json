@@ -1166,6 +1166,10 @@
     },
     "/v1/ngo-applications/verify-contact-email": {
       "get": {
+        "summary": "Show the contact email verification form",
+        "tags": [
+          "NGO Applications"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
@@ -1173,6 +1177,10 @@
         }
       },
       "post": {
+        "summary": "Verify an NGO application contact email",
+        "tags": [
+          "NGO Applications"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
@@ -1182,6 +1190,10 @@
     },
     "/v1/ngo-applications/{id}/contact-email-verification": {
       "post": {
+        "summary": "Request contact email verification",
+        "tags": [
+          "NGO Applications"
+        ],
         "parameters": [
           {
             "schema": {
