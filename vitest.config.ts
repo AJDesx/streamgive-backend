@@ -17,6 +17,9 @@ const unitTests = [
   'test/routes/escapeCsvField.test.ts',
   'test/scripts/replayDeadLetters.test.ts',
   'test/scripts/rebuildStreams.test.ts',
+  'test/audit/adminAudit.test.ts',
+  'test/services/impactService.test.ts',
+  'test/middleware/signatureVerifier.test.ts',
 ];
 
 export default defineConfig({
