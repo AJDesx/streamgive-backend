@@ -151,3 +151,4 @@ their values.
   curl -i -X OPTIONS [https://api.example.org/v1/ngo-applications](https://api.example.org/v1/ngo-applications) \
     -H 'Origin: [https://app.example.org](https://app.example.org)' \
     -H 'Access-Control-Request-Method: GET'
+  ```

@@ -33,7 +33,10 @@ export async function ngoApplicationAdminRoutes(app: FastifyInstance): Promise<v
         _count: { _all: true },
       });
 
-      const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0, WITHDRAWN: 0 } as Record<string, number>;
+      const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0, WITHDRAWN: 0 } as Record<
+        string,
+        number
+      >;
       for (const row of grouped) {
         counts[row.status] = row._count._all;
       }

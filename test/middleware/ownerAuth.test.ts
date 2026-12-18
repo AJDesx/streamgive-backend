@@ -29,7 +29,10 @@ function sign(
 }
 
 /** Runs the middleware against a minimal request/reply and returns what it answered, if anything. */
-async function check(headers: Headers, overrides: { body?: unknown; rawBody?: Buffer | string } = {}) {
+async function check(
+  headers: Headers,
+  overrides: { body?: unknown; rawBody?: Buffer | string } = {},
+) {
   const reply = {
     statusCode: undefined as number | undefined,
     payload: undefined as unknown,
@@ -58,7 +61,10 @@ describe('requireOwnerSignature', () => {
     for (const header of ['x-owner-address', 'x-owner-timestamp', 'x-owner-signature']) {
       const headers = sign(owner);
       delete headers[header];
-      expect(await check(headers), header).toEqual({ status: 401, body: { error: 'unauthorized' } });
+      expect(await check(headers), header).toEqual({
+        status: 401,
+        body: { error: 'unauthorized' },
+      });
     }
   });
 
@@ -101,7 +107,9 @@ describe('requireOwnerSignature', () => {
 
   it('rejects a tampered body, url or method', async () => {
     const headers = sign(owner);
-    expect(await check(headers, { body: { description: 'tampered' } })).toMatchObject({ status: 401 });
+    expect(await check(headers, { body: { description: 'tampered' } })).toMatchObject({
+      status: 401,
+    });
     expect(await check(sign(owner, { url: '/v1/ngos/other/profile' }))).toEqual({
       status: 401,
       body: { error: 'invalid_signature' },

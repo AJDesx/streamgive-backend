@@ -129,14 +129,14 @@ an `Idempotency-Key` header, so a retry can receive the original response
 instead of repeating the write. The key combines the request scope and client
 key, such as `ngo-applications:<client-key>`.
 
-| Field         | Type        | Description                                                           |
-| ------------- | ----------- | --------------------------------------------------------------------- |
-| `key`         | `string`    | Primary key containing the scope and client-provided idempotency key. |
-| `requestHash` | `string`    | SHA-256 of the request body; detects reuse with a different body.     |
-| `statusCode`  | `int?`      | Original response status; `null` while the first request is running. |
-| `response`    | `Json?`     | Original response body, stored for replay.                            |
-| `createdAt`   | `datetime`  | When the record was created.                                          |
-| `expiresAt`   | `datetime`  | When the stored result expires.                                       |
+| Field         | Type       | Description                                                           |
+| ------------- | ---------- | --------------------------------------------------------------------- |
+| `key`         | `string`   | Primary key containing the scope and client-provided idempotency key. |
+| `requestHash` | `string`   | SHA-256 of the request body; detects reuse with a different body.     |
+| `statusCode`  | `int?`     | Original response status; `null` while the first request is running.  |
+| `response`    | `Json?`    | Original response body, stored for replay.                            |
+| `createdAt`   | `datetime` | When the record was created.                                          |
+| `expiresAt`   | `datetime` | When the stored result expires.                                       |
 
 **Relations.** None. The record is a request-level cache and has no foreign
 keys or Prisma relations to the resource affected by the write.

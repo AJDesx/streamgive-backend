@@ -380,7 +380,9 @@ async function handleResume(event: ContractEvent): Promise<void> {
     }
 
     const resumedAt = new Date(event.ledgerClosedAt);
-    const pausedMs = stream.pausedAt ? Math.max(0, resumedAt.getTime() - stream.pausedAt.getTime()) : 0;
+    const pausedMs = stream.pausedAt
+      ? Math.max(0, resumedAt.getTime() - stream.pausedAt.getTime())
+      : 0;
     await tx.stream.update({
       where: { onChainId },
       data: {

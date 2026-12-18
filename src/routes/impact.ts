@@ -78,8 +78,7 @@ export function resolveTimeseriesRange(
   now: Date = new Date(),
 ): { from: string; to: string } | { error: 'invalid_range' | 'range_too_large' } {
   const spanOffset = DEFAULT_TIMESERIES_DAYS - 1;
-  const to =
-    query.to ?? (query.from ? shiftUtcDay(query.from, spanOffset) : utcDay(now));
+  const to = query.to ?? (query.from ? shiftUtcDay(query.from, spanOffset) : utcDay(now));
   const from = query.from ?? shiftUtcDay(to, -spanOffset);
 
   const days = (parseUtcDayMs(to) - parseUtcDayMs(from)) / DAY_MS + 1;

@@ -14,18 +14,26 @@ describe('isVerifiedAt', () => {
 
   it('is false when the NGO is not verified', () => {
     expect(isVerifiedAt({ verified: false, verifiedUntil: null }, now)).toBe(false);
-    expect(isVerifiedAt({ verified: false, verifiedUntil: new Date('2027-01-01') }, now)).toBe(false);
+    expect(isVerifiedAt({ verified: false, verifiedUntil: new Date('2027-01-01') }, now)).toBe(
+      false,
+    );
   });
 
   it('is true without an expiry and before the expiry', () => {
     expect(isVerifiedAt({ verified: true, verifiedUntil: null }, now)).toBe(true);
     expect(isVerifiedAt({ verified: true }, now)).toBe(true);
-    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime() + 1) }, now)).toBe(true);
+    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime() + 1) }, now)).toBe(
+      true,
+    );
   });
 
   it('treats the expiry instant and anything after it as expired', () => {
-    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime()) }, now)).toBe(false);
-    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime() - 1) }, now)).toBe(false);
+    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime()) }, now)).toBe(
+      false,
+    );
+    expect(isVerifiedAt({ verified: true, verifiedUntil: new Date(now.getTime() - 1) }, now)).toBe(
+      false,
+    );
   });
 });
 
@@ -40,7 +48,12 @@ describe('NGO verification expiry in the API', () => {
   it('lists an NGO whose verification has not expired and an NGO without an expiry', async () => {
     const app = buildServer();
     const soon = await prisma.ngo.create({
-      data: { ownerAddress: fakeAddress('A'), name: 'Soon', verified: true, verifiedUntil: inMs(60_000) },
+      data: {
+        ownerAddress: fakeAddress('A'),
+        name: 'Soon',
+        verified: true,
+        verifiedUntil: inMs(60_000),
+      },
     });
     const forever = await prisma.ngo.create({
       data: { ownerAddress: fakeAddress('B'), name: 'Forever', verified: true },
@@ -51,7 +64,9 @@ describe('NGO verification expiry in the API', () => {
     expect(response.statusCode).toBe(200);
     const listed = response.json().ngos as { id: string; verifiedUntil: string | null }[];
     expect(listed.map((n) => n.id).sort()).toEqual([soon.id, forever.id].sort());
-    expect(listed.find((n) => n.id === soon.id)?.verifiedUntil).toBe(soon.verifiedUntil?.toISOString());
+    expect(listed.find((n) => n.id === soon.id)?.verifiedUntil).toBe(
+      soon.verifiedUntil?.toISOString(),
+    );
     expect(listed.find((n) => n.id === forever.id)?.verifiedUntil).toBeNull();
 
     await app.close();
@@ -61,7 +76,12 @@ describe('NGO verification expiry in the API', () => {
     const app = buildServer();
     const expiredAt = inMs(-1_000);
     const expired = await prisma.ngo.create({
-      data: { ownerAddress: fakeAddress('C'), name: 'Expired', verified: true, verifiedUntil: expiredAt },
+      data: {
+        ownerAddress: fakeAddress('C'),
+        name: 'Expired',
+        verified: true,
+        verifiedUntil: expiredAt,
+      },
     });
 
     const list = await app.inject({ method: 'GET', url: '/v1/ngos' });

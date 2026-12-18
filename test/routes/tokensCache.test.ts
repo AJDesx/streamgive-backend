@@ -40,9 +40,7 @@ describe('GET /v1/tokens caching', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.headers.etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
-    expect(response.headers['cache-control']).toBe(
-      'public, max-age=30, stale-while-revalidate=60',
-    );
+    expect(response.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=60');
 
     await app.close();
   });

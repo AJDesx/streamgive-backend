@@ -105,7 +105,10 @@ describe('GET /metrics', () => {
     const deliveryValue = (metrics: string, outcome: 'success' | 'failure') =>
       Number(
         metrics.match(
-          new RegExp(`^streamgive_notification_deliveries_total\\{outcome="${outcome}"\\} (\\d+)$`, 'm'),
+          new RegExp(
+            `^streamgive_notification_deliveries_total\\{outcome="${outcome}"\\} (\\d+)$`,
+            'm',
+          ),
         )?.[1],
       );
 

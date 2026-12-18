@@ -31,7 +31,13 @@ function emailConfig(): { apiKey: string; from: string; baseUrl: URL } | null {
 
 async function sendEmail(
   config: { apiKey: string; from: string },
-  message: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> },
+  message: {
+    to: string;
+    subject: string;
+    html: string;
+    text: string;
+    headers?: Record<string, string>;
+  },
 ): Promise<boolean> {
   try {
     const response = await fetch('https://api.resend.com/emails', {
