@@ -45,7 +45,15 @@ async function check(
       return this;
     },
   };
-  const request = { headers, method: 'PATCH', url: URL, body: BODY, ...overrides };
+  const body = overrides.body ?? BODY;
+  const request = {
+    headers,
+    method: 'PATCH',
+    url: URL,
+    body,
+    rawBody: overrides.rawBody ?? JSON.stringify(body),
+    ...overrides,
+  };
   await requireOwnerSignature(request as never, reply as never);
   return { status: reply.statusCode, body: reply.payload };
 }
@@ -77,7 +85,7 @@ describe('requireOwnerSignature', () => {
     for (const timestamp of ['abc', '1.5']) {
       expect(await check(sign(owner, { timestamp })), timestamp).toEqual({
         status: 401,
-        body: { error: 'invalid_timestamp' },
+        body: { error: 'stale_signature' },
       });
     }
   });
@@ -86,7 +94,7 @@ describe('requireOwnerSignature', () => {
     const timestamp = String(Math.floor(Date.now() / 1000));
     expect(await check(sign(owner, { timestamp }))).toEqual({
       status: 401,
-      body: { error: 'timestamp_in_seconds' },
+      body: { error: 'timestamp_unit_mismatch' },
     });
   });
 
@@ -95,14 +103,14 @@ describe('requireOwnerSignature', () => {
       const timestamp = String(Date.now() + offset);
       expect(await check(sign(owner, { timestamp })), String(offset)).toEqual({
         status: 401,
-        body: { error: 'stale_timestamp' },
+        body: { error: 'stale_signature' },
       });
     }
   });
 
   it('rejects a signature made with a different key than the claimed owner', async () => {
     const headers = { ...sign(Keypair.random()), 'x-owner-address': owner.publicKey() };
-    expect(await check(headers)).toEqual({ status: 401, body: { error: 'invalid_signature' } });
+    expect(await check(headers)).toEqual({ status: 401, body: { error: 'unauthorized' } });
   });
 
   it('rejects a tampered body, url or method', async () => {
@@ -112,11 +120,11 @@ describe('requireOwnerSignature', () => {
     });
     expect(await check(sign(owner, { url: '/v1/ngos/other/profile' }))).toEqual({
       status: 401,
-      body: { error: 'invalid_signature' },
+      body: { error: 'unauthorized' },
     });
     expect(await check(sign(owner, { method: 'POST' }))).toEqual({
       status: 401,
-      body: { error: 'invalid_signature' },
+      body: { error: 'unauthorized' },
     });
   });
 

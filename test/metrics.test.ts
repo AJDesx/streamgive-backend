@@ -13,6 +13,7 @@ import {
   recordIndexerEventsSkipped,
   recordIndexerEventUnknownContract,
   recordIndexerPosition,
+  recordNotificationDelivery,
   renderMetrics,
 } from '../src/metrics.js';
 
