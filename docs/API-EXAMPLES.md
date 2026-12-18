@@ -3,8 +3,8 @@
 Copy-ready `curl` commands for every public endpoint, each with a short sample
 response. For parameters, error codes and full field lists, see the
 [API reference](API.md). Admin and owner routes need signed headers and are
-not listed here; see [Authentication](API.md#authentication) and
-`src/scripts/signAdminRequest.ts`.
+not listed here, except the [dead letter routes](#admin-dead-letters); see
+[Authentication](API.md#authentication) and `src/scripts/signAdminRequest.ts`.
 
 Set the base URL once:
 
@@ -34,6 +34,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [Impact](#impact)
 - [Indexer](#indexer)
 - [NGO applications](#ngo-applications)
+- [Admin dead letters](#admin-dead-letters)
 - [Conditional requests](#conditional-requests)
 
 ## Health, version and metrics
@@ -689,6 +690,112 @@ An invalid, expired or already used token returns `400`:
 
 ```json
 { "error": "invalid_or_expired_token" }
+```
+
+## Admin dead letters
+
+Dead letters are contract events the indexer could not handle. These routes
+need admin signature headers (`x-admin-address`, `x-admin-timestamp`,
+`x-admin-signature`). `src/scripts/signAdminRequest.ts` prints a signed `curl`
+command for any URL, method and body; the commands below show the headers it
+produces. Replace the placeholders with its output. The signature covers the
+method, path and body, so sign each request separately.
+
+```bash
+export ADMIN_ADDRESS=G...          # an address in ADMIN_ADDRESSES
+export ADMIN_TIMESTAMP=...         # from signAdminRequest.ts
+export ADMIN_SIGNATURE=...         # from signAdminRequest.ts
+```
+
+### `GET /v1/admin/dead-letters`
+
+Newest first. Optional `limit` (1 to 100), `cursor` (the previous
+`nextCursor`) and `resolved` (`true` or `false`).
+
+```bash
+curl -s "$BASE/v1/admin/dead-letters?resolved=false&limit=20" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+```json
+{
+  "deadLetters": [
+    {
+      "id": "6f1c1f0e-5b7e-4a53-9d0b-2f4a8f1f7a10",
+      "eventId": "0000123450-0000000001",
+      "ledger": 123450,
+      "contractId": "CDONATIONVAULT...",
+      "error": "Unexpected event shape",
+      "topic": ["AAAADwAAAA..."],
+      "value": "AAAAEAAAAA...",
+      "txHash": "9a8b7c...",
+      "attempts": 1,
+      "resolvedAt": null,
+      "resolvedBy": null,
+      "resolutionNote": null,
+      "createdAt": "2026-11-25T12:19:44.634Z"
+    }
+  ],
+  "total": 1,
+  "hasMore": false,
+  "nextCursor": null
+}
+```
+
+### `GET /v1/admin/dead-letters/{id}`
+
+```bash
+DEAD_LETTER_ID=6f1c1f0e-5b7e-4a53-9d0b-2f4a8f1f7a10
+curl -s "$BASE/v1/admin/dead-letters/$DEAD_LETTER_ID" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+The response is the dead letter object itself, as in the list above. An
+unknown id returns `404`:
+
+```json
+{ "error": "dead_letter_not_found" }
+```
+
+### `POST /v1/admin/dead-letters/{id}/resolve`
+
+Marks the dead letter resolved by the signing admin. The body is optional;
+`note` can be up to 2000 characters.
+
+```bash
+curl -s -X POST "$BASE/v1/admin/dead-letters/$DEAD_LETTER_ID/resolve" \
+  -H "Content-Type: application/json" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE" \
+  -d '{"note":"Replayed manually after the handler fix"}'
+```
+
+```json
+{
+  "deadLetter": {
+    "id": "6f1c1f0e-5b7e-4a53-9d0b-2f4a8f1f7a10",
+    "eventId": "0000123450-0000000001",
+    "attempts": 1,
+    "resolvedAt": "2026-11-25T13:02:10.120Z",
+    "resolvedBy": "G...",
+    "resolutionNote": "Replayed manually after the handler fix"
+  }
+}
+```
+
+The sample is shortened; the real response includes every field shown in the
+list. Resolving twice returns `409`:
+
+```json
+{
+  "error": "dead_letter_already_resolved",
+  "message": "Dead letter has already been resolved"
+}
 ```
 
 ## Conditional requests
