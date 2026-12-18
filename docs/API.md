@@ -72,6 +72,17 @@ METHOD:URL:TIMESTAMP:BODY_HASH
 
 ---
 
+## HTTP error contract
+
+Errors are JSON bodies of the form `{ "error": "<code>" }`. Each endpoint lists its own codes under **Errors**. The codes below are shared by more than one route.
+
+| Status | Body                                      | When                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `{ "error": "invalid_token" }`            | The `token` query parameter is missing or malformed (it must be 16 to 128 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`) on `GET /v1/donor-email-alerts/unsubscribe` and `POST /v1/donor-email-alerts/unsubscribe`. Only the shape of the token is checked; unsubscribing with a well-formed token that is unknown or already used succeeds, so repeating the request is harmless. |
+| `400`  | `{ "error": "invalid_or_expired_token" }` | The token is malformed, expired, or already used on `GET /v1/donor-email-alerts/verify` and `POST /v1/donor-email-alerts/verify`.                                                                                                                                                                                                                                                     |
+
+---
+
 ## Donors
 
 ### `GET /v1/donors/{address}/ngos`
