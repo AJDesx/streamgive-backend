@@ -13,6 +13,32 @@ describe('GET /v1/ngos', () => {
     await resetDb();
   });
 
+  it('includes verifiedAt and verifiedUntil on list items', async () => {
+    const app = buildServer();
+    const verifiedAt = new Date('2026-01-15T10:00:00.000Z');
+    const verifiedUntil = new Date('2099-01-15T10:00:00.000Z');
+    await prisma.ngo.create({
+      data: {
+        ownerAddress: fakeAddress('C'),
+        name: 'Dated NGO',
+        verified: true,
+        verifiedAt,
+        verifiedUntil,
+      },
+    });
+    await prisma.ngo.create({
+      data: { ownerAddress: fakeAddress('D'), name: 'Open NGO', verified: true },
+    });
+
+    const response = await app.inject({ method: 'GET', url: '/v1/ngos?sort=name' });
+    expect(response.statusCode).toBe(200);
+    const [dated, open] = response.json().ngos;
+    expect(dated.verifiedAt).toBe(verifiedAt.toISOString());
+    expect(dated.verifiedUntil).toBe(verifiedUntil.toISOString());
+    expect(open.verifiedAt).toBeNull();
+    expect(open.verifiedUntil).toBeNull();
+  });
+
   it('returns only verified NGOs, newest first', async () => {
     const app = buildServer();
 

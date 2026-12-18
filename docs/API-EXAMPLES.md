@@ -134,6 +134,8 @@ curl -s "$BASE/v1/ngos?limit=2&sort=name&q=water"
       "name": "Clean Water Initiative",
       "displayName": null,
       "verified": true,
+      "verifiedAt": "2026-11-25T12:19:44.567Z",
+      "verifiedUntil": null,
       "createdAt": "2026-11-25T12:19:44.567Z",
       "updatedAt": "2026-11-25T12:19:44.567Z"
     }
@@ -693,75 +695,80 @@ An invalid, expired or already used token returns `400`:
 { "error": "invalid_or_expired_token" }
 ```
 
-## Donor email alerts
+### Applicant follow-up
 
-A donor registers an email for stream alerts, confirms it with the emailed
-link, and can remove it with the unsubscribe link in any alert. Alerts are
-not sent until the email is confirmed.
+The requests below use the application `id` returned when it was submitted.
 
-### `POST /v1/donors/{address}/email-alerts`
+#### Read an application
 
-Registers the email and sends a confirmation link. It needs an owner
-signature from the same address (`x-owner-address`, `x-owner-timestamp`,
-`x-owner-signature`); see
-[shared signing rules](API.md#shared-signing-rules-sep-53) for how to build
-the signature.
+`GET /v1/ngo-applications/{id}` returns the full application, including
+contact details, so it needs admin signature headers (see
+[Admin dead letters](#admin-dead-letters) for how to sign). Applicants can read
+their own status without signing through `GET /v1/ngo-applications/status`.
 
 ```bash
-curl -s -X POST "$BASE/v1/donors/$DONOR_ADDRESS/email-alerts" \
-  -H 'content-type: application/json' \
-  -H "x-owner-address: $DONOR_ADDRESS" \
+curl -s "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+```json
+{
+  "id": "42e44fa3-cf3e-496b-bb5b-75b07c85410f",
+  "ownerAddress": "GDULJMXHZUJKYY5B43SZFRTFCHP6YBPEITFVTVYOS2W56MAVQE4CWQ3S",
+  "name": "Example Aid",
+  "status": "PENDING",
+  "contactEmail": "contact@example.org",
+  "emailVerifiedAt": null,
+  "createdAt": "2026-11-25T12:20:31.856Z",
+  "updatedAt": "2026-11-25T12:20:31.856Z"
+}
+```
+
+An unknown id returns `404 { "error": "not_found" }`.
+
+#### Withdraw an application
+
+`POST /v1/ngo-applications/{id}/withdraw` needs the owner signature headers
+`x-owner-address`, `x-owner-timestamp` and `x-owner-signature`, signed by the
+address that submitted the application. Only a `PENDING` application can be
+withdrawn.
+
+```bash
+curl -s -X POST "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f/withdraw" \
+  -H "x-owner-address: $OWNER_ADDRESS" \
   -H "x-owner-timestamp: $OWNER_TIMESTAMP" \
-  -H "x-owner-signature: $OWNER_SIGNATURE" \
-  -d '{"email":"donor@example.org"}'
+  -H "x-owner-signature: $OWNER_SIGNATURE"
+```
+
+```json
+{
+  "id": "42e44fa3-cf3e-496b-bb5b-75b07c85410f",
+  "ownerAddress": "GDULJMXHZUJKYY5B43SZFRTFCHP6YBPEITFVTVYOS2W56MAVQE4CWQ3S",
+  "name": "Example Aid",
+  "status": "WITHDRAWN",
+  "updatedAt": "2026-11-25T12:40:02.113Z"
+}
+```
+
+An application that is no longer pending returns `409 { "error": "not_pending" }`;
+a different signer returns `403 { "error": "forbidden" }`.
+
+#### Resend contact verification
+
+`POST /v1/ngo-applications/{id}/contact-email-verification` sends a new
+verification link. It needs no signature and always answers `202`, so it does
+not reveal whether the application exists or is already verified.
+
+```bash
+curl -s -X POST "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f/contact-email-verification"
 ```
 
 `202 Accepted`:
 
 ```json
-{ "status": "verification_sent" }
-```
-
-An email that is already confirmed returns `200` with
-`{ "status": "already_verified" }`.
-
-### `POST /v1/donor-email-alerts/verify`
-
-Confirms the email with the one-time token from the confirmation link. The
-link itself (`GET`) only shows a confirm button and does not use up the token.
-
-```bash
-curl -s -X POST "$BASE/v1/donor-email-alerts/verify?token=<TOKEN>"
-```
-
-```json
-{ "verified": true }
-```
-
-An invalid or expired token returns `400`:
-
-```json
-{ "error": "invalid_or_expired_token" }
-```
-
-### `POST /v1/donor-email-alerts/unsubscribe`
-
-Removes the email. The token comes from the unsubscribe link in the
-confirmation email and every alert. No signature is needed, and repeating the
-request is harmless.
-
-```bash
-curl -s -X POST "$BASE/v1/donor-email-alerts/unsubscribe?token=<UNSUBSCRIBE_TOKEN>"
-```
-
-```json
-{ "unsubscribed": true }
-```
-
-A malformed token returns `400`:
-
-```json
-{ "error": "invalid_token" }
+{ "message": "If eligible, a verification email has been sent." }
 ```
 
 ## Admin dead letters
