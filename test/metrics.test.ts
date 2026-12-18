@@ -100,6 +100,24 @@ describe('GET /metrics', () => {
     recordIndexerPosition(0, 0);
   });
 
+  it('records notification delivery success and failure series separately', () => {
+    const before = renderMetrics();
+    const deliveryValue = (metrics: string, outcome: 'success' | 'failure') =>
+      Number(
+        metrics.match(
+          new RegExp(`^streamgive_notification_deliveries_total\\{outcome="${outcome}"\\} (\\d+)$`, 'm'),
+        )?.[1],
+      );
+
+    recordNotificationDelivery('success');
+    recordNotificationDelivery('success');
+    recordNotificationDelivery('failure');
+
+    const after = renderMetrics();
+    expect(deliveryValue(after, 'success')).toBe(deliveryValue(before, 'success') + 2);
+    expect(deliveryValue(after, 'failure')).toBe(deliveryValue(before, 'failure') + 1);
+  });
+
   it('requires the configured bearer token on /metrics', async () => {
     process.env.METRICS_TOKEN = 'metrics-secret';
     const app = buildServer();
