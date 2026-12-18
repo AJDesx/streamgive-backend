@@ -10,7 +10,8 @@ import {
   recordIndexerEventDeadLettered,
   recordIndexerEventProcessed,
   recordIndexerEventsSkipped,
-  recordNotificationDelivery,
+  recordIndexerEventUnknownContract,
+  recordIndexerPosition,
   renderMetrics,
 } from '../src/metrics.js';
 
@@ -54,7 +55,7 @@ describe('GET /metrics', () => {
     await app.close();
   });
 
-  it('increments processed, dead-lettered, and skipped indexer counters', () => {
+  it('increments processed, dead-lettered, skipped, and unknown-contract indexer counters', () => {
     const before = renderMetrics();
     const value = (metrics: string, name: string) =>
       Number(metrics.match(new RegExp(`^${name} (\\d+)$`, 'm'))?.[1]);
@@ -62,6 +63,7 @@ describe('GET /metrics', () => {
     recordIndexerEventProcessed();
     recordIndexerEventDeadLettered();
     recordIndexerEventsSkipped();
+    recordIndexerEventUnknownContract();
 
     const after = renderMetrics();
     expect(value(after, 'streamgive_indexer_events_processed_total')).toBe(
@@ -73,6 +75,28 @@ describe('GET /metrics', () => {
     expect(value(after, 'streamgive_indexer_events_skipped_total')).toBe(
       value(before, 'streamgive_indexer_events_skipped_total') + 1,
     );
+    expect(value(after, 'streamgive_indexer_events_unknown_contract_total')).toBe(
+      value(before, 'streamgive_indexer_events_unknown_contract_total') + 1,
+    );
+  });
+
+  it('records checkpoint, latest ledger, and non-negative lag across positions', () => {
+    const value = (metrics: string, name: string) =>
+      Number(metrics.match(new RegExp(`^${name} (\\d+)$`, 'm'))?.[1]);
+
+    recordIndexerPosition(100, 125);
+    const lagging = renderMetrics();
+    expect(value(lagging, 'streamgive_indexer_checkpoint_ledger')).toBe(100);
+    expect(value(lagging, 'streamgive_indexer_latest_ledger')).toBe(125);
+    expect(value(lagging, 'streamgive_indexer_lag_ledgers')).toBe(25);
+
+    recordIndexerPosition(140, 125);
+    const caughtUp = renderMetrics();
+    expect(value(caughtUp, 'streamgive_indexer_checkpoint_ledger')).toBe(140);
+    expect(value(caughtUp, 'streamgive_indexer_latest_ledger')).toBe(125);
+    expect(value(caughtUp, 'streamgive_indexer_lag_ledgers')).toBe(0);
+
+    recordIndexerPosition(0, 0);
   });
 
   it('records notification delivery success and failure series separately', () => {
