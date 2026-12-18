@@ -17,6 +17,10 @@ const unitTests = [
   'test/routes/escapeCsvField.test.ts',
   'test/scripts/replayDeadLetters.test.ts',
   'test/scripts/rebuildStreams.test.ts',
+  'test/scripts/reconcileVerification.test.ts',
+  'test/notifications/processWebhookDelivery.test.ts',
+  'test/notifications/verifyContactToken.test.ts',
+  'test/indexer/isDecodeOrValidationError.test.ts',
 ];
 
 export default defineConfig({
