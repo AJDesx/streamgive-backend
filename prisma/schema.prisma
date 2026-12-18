@@ -317,7 +317,7 @@ model IndexerDeadLetter {
 model StreamEvent {
   id        String   @id @default(uuid())
   /// Discriminator matching the contract topic: "created" | "withdraw" |
-  /// "cancel" | "register" | "approved" | "revoked".
+  /// "cancel" | "register" | "approved" | "revoked" | "removed" | "rejected".
   type      String
   /// On-chain stream id (donation-vault events); null for registry events.
   streamId  BigInt?  @map("stream_id")
