@@ -9,6 +9,7 @@ import { buildServer } from '../src/server.js';
 import {
   recordHttpRequest,
   recordIndexerEventDeadLettered,
+  recordIndexerEventIgnored,
   recordIndexerEventProcessed,
   recordIndexerEventsSkipped,
   recordIndexerEventUnknownContract,
@@ -80,6 +81,25 @@ describe('GET /metrics', () => {
     expect(value(after, 'streamgive_indexer_events_unknown_contract_total')).toBe(
       value(before, 'streamgive_indexer_events_unknown_contract_total') + 1,
     );
+  });
+
+  it('counts ignored indexer events per topic label', () => {
+    const value = (metrics: string, topic: string) =>
+      Number(
+        metrics.match(
+          new RegExp(`^streamgive_indexer_events_ignored_total\\{topic="${topic}"\\} (\\d+)$`, 'm'),
+        )?.[1] ?? 0,
+      );
+    const before = renderMetrics();
+
+    recordIndexerEventIgnored('metric_topic_a');
+    recordIndexerEventIgnored('metric_topic_a');
+    recordIndexerEventIgnored('metric_topic_b');
+
+    const after = renderMetrics();
+    expect(after).toContain('# TYPE streamgive_indexer_events_ignored_total counter');
+    expect(value(after, 'metric_topic_a')).toBe(value(before, 'metric_topic_a') + 2);
+    expect(value(after, 'metric_topic_b')).toBe(value(before, 'metric_topic_b') + 1);
   });
 
   it('records checkpoint, latest ledger, and non-negative lag across positions', () => {

@@ -4,6 +4,7 @@ import { prisma } from '../../db.js';
 import { logger } from '../../logger.js';
 import { dispatchNotification } from '../../notifications/service.js';
 import { recordDeadLetter } from '../deadLetter.js';
+import { reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 type DonationDb = Pick<typeof prisma, 'donor' | 'ngo' | 'stream'>;
@@ -410,7 +411,8 @@ async function handleResume(event: ContractEvent): Promise<void> {
  * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
  * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
  * {@link handleResume}. `topup` and `ratemod` are deliberately
- * unhandled for now (see comment below); any other topic is ignored.
+ * unhandled for now (see comment below); any other topic is counted and
+ * warned about once.
  */
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {
   const [topicSymbol] = event.topic;
@@ -442,8 +444,10 @@ export async function handleDonationVaultEvent(event: ContractEvent): Promise<vo
       // event payload alone without either a verified read-only contract
       // call (get_stream) or duplicating the contract's accrual math here
       // — both real work, tracked as follow-up rather than guessed at.
+      reportUnhandledTopic('donation_vault', topic);
       break;
     default:
+      reportUnhandledTopic('donation_vault', topic);
       break;
   }
 }
