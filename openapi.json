@@ -1146,6 +1146,10 @@
         }
       },
       "get": {
+        "summary": "List NGO applications for admin review",
+        "tags": [
+          "NGO Applications"
+        ],
         "security": [
           {
             "AdminAddress": [],
@@ -1263,6 +1267,10 @@
     },
     "/v1/ngo-applications/stats": {
       "get": {
+        "summary": "Get NGO application counts by status",
+        "tags": [
+          "NGO Applications"
+        ],
         "security": [
           {
             "AdminAddress": [],
@@ -1279,6 +1287,10 @@
     },
     "/v1/ngo-applications/{id}": {
       "get": {
+        "summary": "Get an NGO application",
+        "tags": [
+          "NGO Applications"
+        ],
         "security": [
           {
             "AdminAddress": [],
