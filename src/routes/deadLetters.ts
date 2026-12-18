@@ -16,7 +16,12 @@ const MAX_RESOLUTION_NOTE_LENGTH = 2000;
  * - resolved: optional boolean filter ('true' | 'false')
  */
 const querySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(MAX_DEAD_LETTER_LIMIT).default(DEFAULT_DEAD_LETTER_LIMIT),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_DEAD_LETTER_LIMIT)
+    .default(DEFAULT_DEAD_LETTER_LIMIT),
   cursor: z.string().uuid().optional(),
   resolved: z
     .enum(['true', 'false'])

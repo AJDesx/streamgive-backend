@@ -24,6 +24,10 @@ export const openApiPlugin = fp(function openApiPlugin(app: FastifyInstance) {
       tags: [
         { name: 'Health', description: 'Service health checks' },
         { name: 'NGOs', description: 'NGO directory and profiles' },
+        {
+          name: 'NGO Applications',
+          description: 'NGO application review and contact verification',
+        },
       ],
     },
   });

@@ -112,9 +112,13 @@ describe('stream pause and resume events', () => {
     await handleDonationVaultEvent(eventFor('pause', 1n, 101, at(30)));
     await handleDonationVaultEvent(unknown);
 
-    expect((await prisma.stream.findUnique({ where: { onChainId: 1n } }))?.status).toBe('CANCELLED');
+    expect((await prisma.stream.findUnique({ where: { onChainId: 1n } }))?.status).toBe(
+      'CANCELLED',
+    );
     expect(await prisma.streamEvent.count({ where: { type: 'pause' } })).toBe(0);
-    const deadLetter = await prisma.indexerDeadLetter.findUnique({ where: { eventId: unknown.id } });
+    const deadLetter = await prisma.indexerDeadLetter.findUnique({
+      where: { eventId: unknown.id },
+    });
     expect(deadLetter?.error).toContain('unknown stream: 999');
   });
 

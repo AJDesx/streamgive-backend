@@ -29,10 +29,7 @@ import { streamRoutes } from './routes/streams.js';
 import { tokenRoutes } from './routes/tokens.js';
 
 export type TrustProxySetting =
-  | boolean
-  | string
-  | string[]
-  | ((address: string, hop: number) => boolean);
+  boolean | string | string[] | ((address: string, hop: number) => boolean);
 
 export interface BuildServerOptions {
   trustProxy?: TrustProxySetting;
