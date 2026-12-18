@@ -148,6 +148,9 @@ async function findNgoDetail(where: { id: string } | { ownerAddress: string }) {
     website: ngo.website ?? approvedApp?.website ?? null,
     profileUpdatedAt: ngo.profileUpdatedAt ?? null,
     country: approvedApp?.country ?? null,
+    metadataUri: ngo.metadataUri ?? null,
+    categories: ngo.categories ?? null,
+    countryCode: ngo.countryCode ?? null,
     stats: {
       totalCommitted: stats.totalCommitted,
       committedByToken: committedTotalsByToken(streamsForTokenTotals),

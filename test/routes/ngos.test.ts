@@ -1278,3 +1278,49 @@ describe('PATCH /admin/ngos/:id', () => {
     await app.close();
   });
 });
+
+describe('GET /v1/ngos/:id registry profile', () => {
+  afterEach(async () => {
+    await resetDb();
+  });
+
+  it('returns the metadata URI, categories and country code from the registry', async () => {
+    const app = buildServer();
+    const ngo = await prisma.ngo.create({
+      data: {
+        ownerAddress: fakeAddress('P'),
+        name: 'Profile NGO',
+        metadataUri: 'ipfs://bafy-profile',
+        categories: ['health', 'education'],
+        countryCode: 'NG',
+      },
+    });
+
+    const response = await app.inject({ method: 'GET', url: `/v1/ngos/${ngo.id}` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      metadataUri: 'ipfs://bafy-profile',
+      categories: ['health', 'education'],
+      countryCode: 'NG',
+    });
+    await app.close();
+  });
+
+  it('returns null for profile fields the registry has not set', async () => {
+    const app = buildServer();
+    const ngo = await prisma.ngo.create({
+      data: { ownerAddress: fakeAddress('Q'), name: 'Bare NGO' },
+    });
+
+    const response = await app.inject({ method: 'GET', url: `/v1/ngos/${ngo.id}` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      metadataUri: null,
+      categories: null,
+      countryCode: null,
+    });
+    await app.close();
+  });
+});
