@@ -296,9 +296,9 @@ endpoint is **Public** and does not require a signature.
 
 #### Query Parameters
 
-| Parameter | Type     | Description                                              |
-| --------- | -------- | -------------------------------------------------------- |
-| `token`   | `string` | URL-safe unsubscribe token (16–128 characters).          |
+| Parameter | Type     | Description                                     |
+| --------- | -------- | ----------------------------------------------- |
+| `token`   | `string` | URL-safe unsubscribe token (16–128 characters). |
 
 #### Sample Response (`200 OK`)
 
@@ -315,8 +315,8 @@ has been removed.
 
 #### Errors
 
-| Status | Body                         | When               |
-| ------ | ---------------------------- | ------------------ |
+| Status | Body                           | When                |
+| ------ | ------------------------------ | ------------------- |
 | `400`  | `{ "error": "invalid_token" }` | Token is malformed. |
 
 ### `POST /v1/donor-email-alerts/unsubscribe`
@@ -326,9 +326,9 @@ is **Public** and does not require a signature.
 
 #### Query Parameters
 
-| Parameter | Type     | Description                                              |
-| --------- | -------- | -------------------------------------------------------- |
-| `token`   | `string` | URL-safe unsubscribe token (16–128 characters).          |
+| Parameter | Type     | Description                                     |
+| --------- | -------- | ----------------------------------------------- |
+| `token`   | `string` | URL-safe unsubscribe token (16–128 characters). |
 
 #### Sample Response (`200 OK`)
 
@@ -340,8 +340,8 @@ Repeating an unsubscribe is harmless.
 
 #### Errors
 
-| Status | Body                         | When               |
-| ------ | ---------------------------- | ------------------ |
+| Status | Body                           | When                |
+| ------ | ------------------------------ | ------------------- |
 | `400`  | `{ "error": "invalid_token" }` | Token is malformed. |
 
 ---
@@ -439,12 +439,12 @@ Requires **Admin signature** headers.
 
 #### Request Body
 
-| Field        | Type       | Constraints / Description                                      |
-| ------------ | ---------- | -------------------------------------------------------------- |
-| `url`        | `string`   | Safe HTTP(S) webhook URL, maximum 2048 characters.             |
-| `secret`     | `string`   | Signing secret, 1–4096 characters.                             |
-| `eventTypes` | `string[]` | Subscribed notification event types.                           |
-| `enabled`    | `boolean`  | Optional; defaults to `true`.                                  |
+| Field        | Type       | Constraints / Description                          |
+| ------------ | ---------- | -------------------------------------------------- |
+| `url`        | `string`   | Safe HTTP(S) webhook URL, maximum 2048 characters. |
+| `secret`     | `string`   | Signing secret, 1–4096 characters.                 |
+| `eventTypes` | `string[]` | Subscribed notification event types.               |
+| `enabled`    | `boolean`  | Optional; defaults to `true`.                      |
 
 Unknown fields are rejected.
 
