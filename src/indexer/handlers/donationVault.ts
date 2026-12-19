@@ -6,7 +6,7 @@ import { dispatchNotification } from '../../notifications/service.js';
 import { callContract } from '../../stellar/rpc.js';
 import { DONATION_VAULT_CONTRACT_ID } from '../contracts.js';
 import { recordDeadLetter } from '../deadLetter.js';
-import { DONATION_VAULT_TOPICS as TOPICS } from '../topics.js';
+import { reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 type DonationDb = Pick<typeof prisma, 'donor' | 'ngo' | 'stream'>;
@@ -475,8 +475,9 @@ async function handleStreamRefresh(
  * event's topic to the handler for that on-chain event:
  * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
  * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
- * {@link handleResume}, `topup` and `ratemod` → {@link handleStreamRefresh}; any
- * other topic is ignored.
+ * {@link handleResume}. `topup` and `ratemod` are deliberately
+ * unhandled for now (see comment below); any other topic is counted and
+ * warned about once.
  */
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {
   const [topicSymbol] = event.topic;
@@ -500,11 +501,18 @@ export async function handleDonationVaultEvent(event: ContractEvent): Promise<vo
     case TOPICS.resumed:
       await handleResume(event);
       break;
-    case TOPICS.topup:
-    case TOPICS.ratemod:
-      await handleStreamRefresh(event, topic);
+    case 'topup':
+    case 'ratemod':
+      // Deliberately unhandled for now: both events only publish the new
+      // amount/rate, not how much accrued and settled to the NGO during
+      // the same call, so the new balance can't be reconstructed from the
+      // event payload alone without either a verified read-only contract
+      // call (get_stream) or duplicating the contract's accrual math here
+      // — both real work, tracked as follow-up rather than guessed at.
+      reportUnhandledTopic('donation_vault', topic);
       break;
     default:
+      reportUnhandledTopic('donation_vault', topic);
       break;
   }
 }

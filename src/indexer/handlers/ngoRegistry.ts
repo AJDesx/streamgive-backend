@@ -3,7 +3,7 @@ import { scValToNative } from '@stellar/stellar-sdk';
 import { prisma } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { dispatchNotification } from '../../notifications/service.js';
-import { NGO_REGISTRY_TOPICS as TOPICS } from '../topics.js';
+import { reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 /** Reads the optional expiry (seconds since the epoch) from an `approved`/`renewed` payload. */
@@ -231,5 +231,8 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     if (ngo) {
       dispatchNotification({ type: 'ngo_revoked', ownerAddress, ngoId: ngo.id, eventId: event.id });
     }
+    return;
   }
+
+  reportUnhandledTopic('ngo_registry', topic);
 }
