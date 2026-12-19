@@ -66,6 +66,17 @@ function parseCountryCode(value: ContractEvent['value']): string | null {
   return code.toUpperCase();
 }
 
+/** Topics this handler acts on; every other registry event is ignored. */
+const HANDLED_TOPICS = new Set([
+  'register',
+  'approved',
+  'renewed',
+  'metadata',
+  'catset',
+  'cntrycode',
+  'revoked',
+]);
+
 /**
  * Entry point for all ngo-registry contract events. Handles `register`,
  * `approved`, `renewed`, `revoked` and the profile events `metadata`,
@@ -113,6 +124,9 @@ function parseCountryCode(value: ContractEvent['value']): string | null {
 export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void> {
   const [topicSymbol, ownerVal] = event.topic;
   const topic = scValToNative(topicSymbol) as string;
+  // Ignore unhandled topics before decoding the owner: many contract events
+  // (`init`, `propadmin`, `regrpause`...) carry no owner topic value.
+  if (!HANDLED_TOPICS.has(topic)) return;
   const ownerAddress = scValToNative(ownerVal).toString();
 
   if (topic === TOPICS.register) {
