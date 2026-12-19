@@ -194,6 +194,51 @@ describe('handleNgoRegistryEvent', () => {
     });
   });
 
+  it.each(['removed', 'rejected'])('marks the NGO unverified on a %s event', async (topic) => {
+    const owner = fakeAddress(topic === 'removed' ? 'R' : 'J');
+    const verifiedAt = new Date('2025-01-01T00:00:00Z');
+    await prisma.ngo.create({
+      data: {
+        ownerAddress: owner,
+        name: 'Gone',
+        verified: true,
+        verifiedAt,
+        verifiedUntil: verifiedAt,
+      },
+    });
+
+    await handleNgoRegistryEvent(
+      makeEvent([symbolScVal(topic), addressScVal(owner)], stringScVal('')),
+    );
+
+    const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
+    expect(ngo?.verified).toBe(false);
+    expect(ngo?.verifiedAt).toBeNull();
+    expect(ngo?.verifiedUntil).toBeNull();
+
+    const streamEvent = await prisma.streamEvent.findFirst({ where: { type: topic } });
+    expect(streamEvent?.payload).toMatchObject({ ownerAddress: owner });
+  });
+
+  it('dispatches ngo_revoked for removed but not for rejected', async () => {
+    const removedOwner = fakeAddress('S');
+    const rejectedOwner = fakeAddress('T');
+    await prisma.ngo.create({ data: { ownerAddress: removedOwner, name: 'A', verified: true } });
+    await prisma.ngo.create({ data: { ownerAddress: rejectedOwner, name: 'B' } });
+
+    await handleNgoRegistryEvent(
+      makeEvent([symbolScVal('rejected'), addressScVal(rejectedOwner)], stringScVal('')),
+    );
+    expect(dispatchNotification).not.toHaveBeenCalled();
+
+    await handleNgoRegistryEvent(
+      makeEvent([symbolScVal('removed'), addressScVal(removedOwner)], stringScVal('')),
+    );
+    expect(dispatchNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'ngo_revoked', ownerAddress: removedOwner }),
+    );
+  });
+
   describe('profile events', () => {
     const categoriesScVal = (names: string[]) =>
       nativeToScVal(names.map((name) => nativeToScVal(name, { type: 'symbol' })));

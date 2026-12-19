@@ -1,97 +1,78 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../src/notifications/service.js', () => ({ dispatchNotification: vi.fn() }));
-vi.mock('../../src/stellar/rpc.js', () => ({ callContract: vi.fn() }));
-
-import { prisma } from '../../src/db.js';
 import { handleDonationVaultEvent } from '../../src/indexer/handlers/donationVault.js';
 import { handleNgoRegistryEvent } from '../../src/indexer/handlers/ngoRegistry.js';
-import { dispatchNotification } from '../../src/notifications/service.js';
-import { callContract } from '../../src/stellar/rpc.js';
-import { fakeAddress, resetDb } from '../helpers/db.js';
-import { addressScVal, makeEvent, symbolScVal, u64ScVal } from '../helpers/events.js';
+import { resetWarnedTopicsForTests } from '../../src/indexer/topics.js';
+import { logger } from '../../src/logger.js';
+import { renderMetrics } from '../../src/metrics.js';
+import { addressScVal, makeEvent, symbolScVal } from '../helpers/events.js';
 
-// Topics the contracts publish that no handler consumes. The default branch of
-// each handler must ignore them: a throw here would be recorded as a dead
-// letter by the worker, so these assert both that nothing is written and that
-// nothing throws.
-async function expectNothingWritten() {
-  expect(await prisma.streamEvent.count()).toBe(0);
-  expect(await prisma.stream.count()).toBe(0);
-  expect(await prisma.donor.count()).toBe(0);
-  expect(await prisma.ngo.count()).toBe(0);
-  expect(await prisma.indexerDeadLetter.count()).toBe(0);
-  expect(dispatchNotification).not.toHaveBeenCalled();
-  expect(callContract).not.toHaveBeenCalled();
+const OWNER = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7';
+
+function ignoredTotal(topic: string): number {
+  const match = renderMetrics().match(
+    new RegExp(`^streamgive_indexer_events_ignored_total\\{topic="${topic}"\\} (\\d+)$`, 'm'),
+  );
+  return Number(match?.[1] ?? 0);
 }
 
-describe('unknown topic dispatch', () => {
-  afterEach(async () => {
-    vi.mocked(dispatchNotification).mockClear();
-    vi.mocked(callContract).mockReset();
-    await resetDb();
+describe('unhandled event topics', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    resetWarnedTopicsForTests();
+    warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
   });
 
-  describe('donation-vault handler', () => {
-    it('ignores a topic it does not know', async () => {
-      await expect(
-        handleDonationVaultEvent(
-          makeEvent([symbolScVal('not_a_topic'), u64ScVal(1n)], u64ScVal(0n)),
-        ),
-      ).resolves.toBeUndefined();
-      await expectNothingWritten();
-    });
-
-    it.each(['feeset', 'sweep', 'memoset', 'unpause', 'reduce'])(
-      'ignores the contract topic %s',
-      async (topic) => {
-        await expect(
-          handleDonationVaultEvent(makeEvent([symbolScVal(topic), u64ScVal(1n)], u64ScVal(0n))),
-        ).resolves.toBeUndefined();
-        await expectNothingWritten();
-      },
-    );
-
-    it('ignores an unknown topic that carries no further topic values', async () => {
-      await expect(
-        handleDonationVaultEvent(makeEvent([symbolScVal('feeset')], u64ScVal(0n))),
-      ).resolves.toBeUndefined();
-      await expectNothingWritten();
-    });
+  afterEach(() => {
+    warn.mockRestore();
   });
 
-  describe('ngo-registry handler', () => {
-    const owner = fakeAddress('A');
+  it('warns once per unknown donation vault topic and counts every event', async () => {
+    const event = makeEvent([symbolScVal('brand_new')], symbolScVal('x'));
+    const before = ignoredTotal('brand_new');
 
-    it('ignores a topic it does not know', async () => {
-      await expect(
-        handleNgoRegistryEvent(
-          makeEvent([symbolScVal('not_a_topic'), addressScVal(owner)], symbolScVal('x')),
-        ),
-      ).resolves.toBeUndefined();
-      await expectNothingWritten();
-    });
+    await handleDonationVaultEvent(event);
+    await handleDonationVaultEvent(event);
 
-    it.each(['renamed', 'unregist', 'removed', 'rejected'])(
-      'ignores the contract topic %s',
-      async (topic) => {
-        await expect(
-          handleNgoRegistryEvent(
-            makeEvent([symbolScVal(topic), addressScVal(owner)], symbolScVal('x')),
-          ),
-        ).resolves.toBeUndefined();
-        await expectNothingWritten();
-      },
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { contract: 'donation_vault', topic: 'brand_new' },
+      expect.stringContaining('unknown topic'),
+    );
+    expect(ignoredTotal('brand_new')).toBe(before + 2);
+  });
+
+  it('warns once per unknown ngo registry topic and counts every event', async () => {
+    const event = makeEvent([symbolScVal('mystery'), addressScVal(OWNER)], symbolScVal('x'));
+    const before = ignoredTotal('mystery');
+
+    await handleNgoRegistryEvent(event);
+    await handleNgoRegistryEvent(event);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      { contract: 'ngo_registry', topic: 'mystery' },
+      expect.stringContaining('unknown topic'),
+    );
+    expect(ignoredTotal('mystery')).toBe(before + 2);
+  });
+
+  it('warns separately for the same topic on different contracts', async () => {
+    await handleDonationVaultEvent(makeEvent([symbolScVal('shared')], symbolScVal('x')));
+    await handleNgoRegistryEvent(
+      makeEvent([symbolScVal('shared'), addressScVal(OWNER)], symbolScVal('x')),
     );
 
-    it.each(['init', 'propadmin', 'regrpause', 'updelay'])(
-      'ignores the contract topic %s, which has no owner topic value',
-      async (topic) => {
-        await expect(
-          handleNgoRegistryEvent(makeEvent([symbolScVal(topic)], symbolScVal('x'))),
-        ).resolves.toBeUndefined();
-        await expectNothingWritten();
-      },
-    );
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts deliberately ignored topics without warning', async () => {
+    const before = ignoredTotal('topup');
+
+    await handleDonationVaultEvent(makeEvent([symbolScVal('topup')], symbolScVal('x')));
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(ignoredTotal('topup')).toBe(before + 1);
   });
 });

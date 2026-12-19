@@ -1,35 +1,57 @@
+import { logger } from '../logger.js';
+import { recordIndexerEventIgnored } from '../metrics.js';
+
+export type WatchedContractName = 'ngo_registry' | 'donation_vault';
+
+// Every topic each contract publishes. When the contract gains an event, add
+// it here: test/indexer/topicCoverage.test.ts fails until the topic is either
+// handled or listed in the explicit ignore list below.
+export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = {
+  ngo_registry: ['register', 'approved', 'renewed', 'revoked'],
+  donation_vault: [
+    'created',
+    'withdraw',
+    'cancel',
+    'pause',
+    'paused',
+    'resume',
+    'resumed',
+    'topup',
+    'ratemod',
+  ],
+};
+
+export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
+  ngo_registry: ['register', 'approved', 'renewed', 'revoked'],
+  donation_vault: ['created', 'withdraw', 'cancel', 'pause', 'paused', 'resume', 'resumed'],
+};
+
+// Topics we know about and deliberately do not index. These are counted but
+// never warned about.
+export const IGNORED_TOPICS: Record<WatchedContractName, readonly string[]> = {
+  ngo_registry: [],
+  donation_vault: ['topup', 'ratemod'],
+};
+
+const warnedTopics = new Set<string>();
+
 /**
- * Event topic names emitted by each watched contract. The handlers, the
- * dispatcher and the test helpers all take their topic strings from here, so a
- * typo such as `renew` for `renewed` fails to compile instead of silently
- * matching nothing.
+ * Records an event whose topic a handler did not act on. Every such event is
+ * counted by topic; a topic that is not on the explicit ignore list also logs
+ * one warning per contract and topic for the life of the process.
  */
+export function reportUnhandledTopic(contract: WatchedContractName, topic: string): void {
+  recordIndexerEventIgnored(topic);
 
-/** Topics emitted by the ngo-registry contract. */
-export const NGO_REGISTRY_TOPICS = {
-  register: 'register',
-  approved: 'approved',
-  renewed: 'renewed',
-  revoked: 'revoked',
-  metadata: 'metadata',
-  catset: 'catset',
-  cntrycode: 'cntrycode',
-} as const;
+  if (IGNORED_TOPICS[contract].includes(topic)) return;
 
-/** Topics emitted by the donation-vault contract. */
-export const DONATION_VAULT_TOPICS = {
-  created: 'created',
-  withdraw: 'withdraw',
-  cancel: 'cancel',
-  pause: 'pause',
-  resume: 'resume',
-  topup: 'topup',
-  ratemod: 'ratemod',
-  /** Alias of `pause` that the handler also accepts. */
-  paused: 'paused',
-  /** Alias of `resume` that the handler also accepts. */
-  resumed: 'resumed',
-} as const;
+  const key = `${contract}\u0000${topic}`;
+  if (warnedTopics.has(key)) return;
+  warnedTopics.add(key);
+  logger.warn({ contract, topic }, 'indexer: ignoring event with an unknown topic');
+}
 
-export type NgoRegistryTopic = (typeof NGO_REGISTRY_TOPICS)[keyof typeof NGO_REGISTRY_TOPICS];
-export type DonationVaultTopic = (typeof DONATION_VAULT_TOPICS)[keyof typeof DONATION_VAULT_TOPICS];
+/** Clears the warn-once memory so tests can start from a clean slate. */
+export function resetWarnedTopicsForTests(): void {
+  warnedTopics.clear();
+}

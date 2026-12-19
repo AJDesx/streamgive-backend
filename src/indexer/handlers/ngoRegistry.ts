@@ -3,7 +3,7 @@ import { scValToNative } from '@stellar/stellar-sdk';
 import { prisma } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { dispatchNotification } from '../../notifications/service.js';
-import { NGO_REGISTRY_TOPICS as TOPICS } from '../topics.js';
+import { reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 /** Reads the optional expiry (seconds since the epoch) from an `approved`/`renewed` payload. */
@@ -109,6 +109,12 @@ const HANDLED_TOPICS = new Set([
  * seen before its `register` is a no-op, like `approved`); an empty value
  * clears the field. Persists a `StreamEvent` row in the same transaction.
  * A payload of the wrong shape throws, which dead-letters the event.
+ *
+ * `removed` and `rejected` — emitted when an admin removes an NGO or rejects
+ * its registration. Handled exactly like `revoked`: the matching `ngo` row is
+ * set unverified (`verified: false`, `verifiedAt` and `verifiedUntil` cleared)
+ * and a `StreamEvent` row of the same type is written. Only `removed` emits an
+ * `ngo_revoked` notification, since a rejected NGO was never verified.
  *
  * All three ultimately mutate the same `ngos` row — `register` creates it
  * unverified, `approved` flips it to verified, and `revoked` flips it back to
@@ -223,7 +229,7 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
-  if (topic === TOPICS.revoked) {
+  if (topic === 'revoked' || topic === 'removed' || topic === 'rejected') {
     await prisma.$transaction(async (tx) => {
       await tx.ngo.updateMany({
         where: { ownerAddress },
@@ -232,7 +238,7 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
 
       await tx.streamEvent.create({
         data: {
-          type: TOPICS.revoked,
+          type: topic,
           streamId: null,
           ledger: event.ledger,
           txHash: event.txHash,
@@ -241,9 +247,14 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
       });
     });
 
+    if (topic === 'rejected') return;
+
     const ngo = await prisma.ngo.findFirst({ where: { ownerAddress }, select: { id: true } });
     if (ngo) {
       dispatchNotification({ type: 'ngo_revoked', ownerAddress, ngoId: ngo.id, eventId: event.id });
     }
+    return;
   }
+
+  reportUnhandledTopic('ngo_registry', topic);
 }
