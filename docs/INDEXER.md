@@ -126,6 +126,37 @@ in the same database transaction. Each row records:
 
 These audit rows provide an immutable event log for activity feeds, reconciliation, and debugging.
 
+## Adding a handler for a new contract event
+
+When a contract gains an event, update these places together:
+
+1. **Topic constant.** Add the topic name to `NGO_REGISTRY_TOPICS` or
+   `DONATION_VAULT_TOPICS` in [`src/indexer/topics.ts`](../src/indexer/topics.ts).
+   Never write the topic string inline.
+2. **Handler.** Add a handler function and a `case` on the topic in
+   [`src/indexer/handlers/donationVault.ts`](../src/indexer/handlers/donationVault.ts)
+   or [`src/indexer/handlers/ngoRegistry.ts`](../src/indexer/handlers/ngoRegistry.ts).
+   Do the state change and the `StreamEvent` write (`type` is the topic constant)
+   in one `prisma.$transaction`, make a replay a no-op, and for a missing stream
+   call `deadLetterUnknownStream`. Throw on a payload that does not decode so the
+   event is dead-lettered. Dispatch a notification after the transaction if the
+   event warrants one.
+3. **Docs row.** Add a row for the topic to the matching table under
+   [Event table](#event-table), add it to the `type` list under
+   [StreamEvent writes](#streamevent-writes), and describe any no-op rule.
+4. **Tests.** Build the event with `makeEvent` and `symbolScVal` from
+   [`test/helpers/events.ts`](../test/helpers/events.ts), passing the topic constant,
+   and add cases to the matching file under `test/indexer/`: the happy path, a
+   replay, an unknown stream and a malformed payload.
+5. **Metrics.** Existing indexer counters in
+   [`src/metrics.ts`](../src/metrics.ts) (`streamgive_indexer_events_processed_total`,
+   `streamgive_indexer_events_dead_lettered_total` and
+   `streamgive_indexer_events_unknown_contract_total`) are recorded by the worker and
+   dispatcher for every event, so a new topic needs no change. A new metric is
+   needed only if the handler has an outcome worth counting on its own: add a
+   `record...` function and a `# HELP`/`# TYPE` block in `renderMetrics`, and
+   cover it in `test/metrics.test.ts`.
+
 ## Soroban event decoding assumptions
 
 The handlers below use `scValToNative` followed by TypeScript casts; they do
