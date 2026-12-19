@@ -72,6 +72,26 @@ METHOD:URL:TIMESTAMP:BODY_HASH
 
 ---
 
+## HTTP error contract
+
+Errors are returned as JSON with a machine-readable `error` code, for example
+`{ "error": "invalid_idempotency_key" }`.
+
+### Idempotency errors
+
+Routes that accept an optional `Idempotency-Key` header (currently
+`POST /v1/ngo-applications`) can return these codes. A retry with the same key
+and the same body replays the first response with an `idempotent-replayed: true`
+header instead of an error.
+
+| `error`                           | Status | When it is returned                                                                                                                                                                              |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `invalid_idempotency_key`         | `400`  | The header is repeated, empty, longer than 255 characters, or contains anything other than visible ASCII characters (`!` to `~`, so no spaces).                                                  |
+| `idempotency_key_reused`          | `422`  | The key was already used within the last 24 hours with a different request body. Send a new key for a different request.                                                                         |
+| `idempotency_request_in_progress` | `409`  | A request with the same key and body is still running, or a concurrent request claimed the key first. Retry after a short delay; a request abandoned for more than one minute can be taken over. |
+
+---
+
 ## Donors
 
 ### `GET /v1/donors/{address}/ngos`

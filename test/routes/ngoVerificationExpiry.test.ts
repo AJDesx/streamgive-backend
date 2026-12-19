@@ -8,6 +8,7 @@ import { isVerifiedAt } from '../../src/routes/ngoVerification.js';
 import { buildServer } from '../../src/server.js';
 import { fakeAddress, resetDb } from '../helpers/db.js';
 import { addressScVal, makeEvent, symbolScVal, u64ScVal } from '../helpers/events.js';
+import { NGO_REGISTRY_TOPICS } from '../../src/indexer/topics.js';
 
 describe('isVerifiedAt', () => {
   const now = new Date('2026-06-01T00:00:00.000Z');
@@ -134,15 +135,19 @@ describe('registry events store the verification expiry', () => {
     const topic = (name: string) => [symbolScVal(name), addressScVal(owner)];
     const read = async () => (await prisma.ngo.findUnique({ where: { ownerAddress: owner } }))!;
 
-    await handleNgoRegistryEvent(makeEvent(topic('approved'), u64ScVal(1_800_000_000n)));
+    await handleNgoRegistryEvent(
+      makeEvent(topic(NGO_REGISTRY_TOPICS.approved), u64ScVal(1_800_000_000n)),
+    );
     expect((await read()).verifiedUntil).toEqual(new Date(1_800_000_000 * 1000));
 
-    await handleNgoRegistryEvent(makeEvent(topic('renewed'), u64ScVal(1_900_000_000n)));
+    await handleNgoRegistryEvent(
+      makeEvent(topic(NGO_REGISTRY_TOPICS.renewed), u64ScVal(1_900_000_000n)),
+    );
     const renewed = await read();
     expect(renewed.verified).toBe(true);
     expect(renewed.verifiedUntil).toEqual(new Date(1_900_000_000 * 1000));
 
-    await handleNgoRegistryEvent(makeEvent(topic('revoked'), u64ScVal(0n)));
+    await handleNgoRegistryEvent(makeEvent(topic(NGO_REGISTRY_TOPICS.revoked), u64ScVal(0n)));
     const revoked = await read();
     expect(revoked.verified).toBe(false);
     expect(revoked.verifiedUntil).toBeNull();

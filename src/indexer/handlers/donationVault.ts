@@ -6,6 +6,7 @@ import { dispatchNotification } from '../../notifications/service.js';
 import { callContract } from '../../stellar/rpc.js';
 import { DONATION_VAULT_CONTRACT_ID } from '../contracts.js';
 import { recordDeadLetter } from '../deadLetter.js';
+import { DONATION_VAULT_TOPICS as TOPICS } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 type DonationDb = Pick<typeof prisma, 'donor' | 'ngo' | 'stream'>;
@@ -29,6 +30,23 @@ async function ensureNgo(db: DonationDb, ownerAddress: string) {
     create: { ownerAddress, name: '', verified: false },
     update: {},
   });
+}
+
+/**
+ * Logs and dead-letters an event whose stream is not in the database. The
+ * caller returns right after, so the transaction commits with only the dead
+ * letter written.
+ */
+async function deadLetterUnknownStream(
+  event: ContractEvent,
+  onChainId: bigint,
+  eventName: string,
+): Promise<void> {
+  logger.warn(
+    { eventId: event.id, streamId: onChainId.toString() },
+    `${eventName} event received for unknown stream`,
+  );
+  await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
 }
 
 const MAX_MEMO_LENGTH = 256;
@@ -107,7 +125,7 @@ async function handleStreamCreated(event: ContractEvent): Promise<void> {
 
     await tx.streamEvent.create({
       data: {
-        type: 'created',
+        type: TOPICS.created,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
@@ -157,11 +175,7 @@ async function handleWithdraw(event: ContractEvent): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      logger.warn(
-        { eventId: event.id, streamId: onChainId.toString() },
-        'withdraw event received for unknown stream',
-      );
-      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      await deadLetterUnknownStream(event, onChainId, 'withdraw');
       return;
     }
 
@@ -197,7 +211,7 @@ async function handleWithdraw(event: ContractEvent): Promise<void> {
 
     await tx.streamEvent.create({
       data: {
-        type: 'withdraw',
+        type: TOPICS.withdraw,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
@@ -242,11 +256,7 @@ async function handleCancel(event: ContractEvent): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      logger.warn(
-        { eventId: event.id, streamId: onChainId.toString() },
-        'cancel event received for unknown stream',
-      );
-      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      await deadLetterUnknownStream(event, onChainId, 'cancel');
       return;
     }
 
@@ -272,7 +282,7 @@ async function handleCancel(event: ContractEvent): Promise<void> {
 
     await tx.streamEvent.create({
       data: {
-        type: 'cancel',
+        type: TOPICS.cancel,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
@@ -314,11 +324,7 @@ async function handlePause(event: ContractEvent): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      logger.warn(
-        { eventId: event.id, streamId: onChainId.toString() },
-        'pause event received for unknown stream',
-      );
-      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      await deadLetterUnknownStream(event, onChainId, 'pause');
       return;
     }
 
@@ -338,7 +344,7 @@ async function handlePause(event: ContractEvent): Promise<void> {
 
     await tx.streamEvent.create({
       data: {
-        type: 'pause',
+        type: TOPICS.pause,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
@@ -365,11 +371,7 @@ async function handleResume(event: ContractEvent): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      logger.warn(
-        { eventId: event.id, streamId: onChainId.toString() },
-        'resume event received for unknown stream',
-      );
-      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      await deadLetterUnknownStream(event, onChainId, 'resume');
       return;
     }
 
@@ -396,7 +398,7 @@ async function handleResume(event: ContractEvent): Promise<void> {
 
     await tx.streamEvent.create({
       data: {
-        type: 'resume',
+        type: TOPICS.resume,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
@@ -424,7 +426,10 @@ interface OnChainStream {
  * nothing. A failed contract read throws so the event is retried or
  * dead-lettered rather than skipped.
  */
-async function handleStreamRefresh(event: ContractEvent, type: 'topup' | 'ratemod'): Promise<void> {
+async function handleStreamRefresh(
+  event: ContractEvent,
+  type: typeof TOPICS.topup | typeof TOPICS.ratemod,
+): Promise<void> {
   const [, streamIdVal] = event.topic;
   const onChainId = scValToNative(streamIdVal) as bigint;
 
@@ -439,11 +444,7 @@ async function handleStreamRefresh(event: ContractEvent, type: 'topup' | 'ratemo
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      logger.warn(
-        { eventId: event.id, streamId: onChainId.toString() },
-        `${type} event received for unknown stream`,
-      );
-      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      await deadLetterUnknownStream(event, onChainId, type);
       return;
     }
 
@@ -482,25 +483,25 @@ export async function handleDonationVaultEvent(event: ContractEvent): Promise<vo
   const topic = scValToNative(topicSymbol) as string;
 
   switch (topic) {
-    case 'created':
+    case TOPICS.created:
       await handleStreamCreated(event);
       break;
-    case 'withdraw':
+    case TOPICS.withdraw:
       await handleWithdraw(event);
       break;
-    case 'cancel':
+    case TOPICS.cancel:
       await handleCancel(event);
       break;
-    case 'pause':
-    case 'paused':
+    case TOPICS.pause:
+    case TOPICS.paused:
       await handlePause(event);
       break;
-    case 'resume':
-    case 'resumed':
+    case TOPICS.resume:
+    case TOPICS.resumed:
       await handleResume(event);
       break;
-    case 'topup':
-    case 'ratemod':
+    case TOPICS.topup:
+    case TOPICS.ratemod:
       await handleStreamRefresh(event, topic);
       break;
     default:
