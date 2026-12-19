@@ -301,9 +301,223 @@ required.
 | ------ | ----------------------------------------- | --------------------------------------------- |
 | `400`  | `{ "error": "invalid_or_expired_token" }` | Token is malformed, expired, or already used. |
 
+### `GET /v1/donor-email-alerts/unsubscribe`
+
+Allows an email link recipient to unsubscribe from donor stream alerts. This
+endpoint is **Public** and does not require a signature.
+
+#### Query Parameters
+
+| Parameter | Type     | Description                                     |
+| --------- | -------- | ----------------------------------------------- |
+| `token`   | `string` | URL-safe unsubscribe token (16–128 characters). |
+
+#### Sample Response (`200 OK`)
+
+Returns `text/html; charset=utf-8` with a confirmation that the subscription
+has been removed.
+
+```html
+<!doctype html>
+<html lang="en">
+  <title>Unsubscribed</title>
+  <p>You will no longer get StreamGive stream alerts at this address.</p>
+</html>
+```
+
+#### Errors
+
+| Status | Body                           | When                |
+| ------ | ------------------------------ | ------------------- |
+| `400`  | `{ "error": "invalid_token" }` | Token is malformed. |
+
+### `POST /v1/donor-email-alerts/unsubscribe`
+
+Provides RFC 8058 one-click unsubscribe support for mail clients. This endpoint
+is **Public** and does not require a signature.
+
+#### Query Parameters
+
+| Parameter | Type     | Description                                     |
+| --------- | -------- | ----------------------------------------------- |
+| `token`   | `string` | URL-safe unsubscribe token (16–128 characters). |
+
+#### Sample Response (`200 OK`)
+
+```json
+{ "unsubscribed": true }
+```
+
+Repeating an unsubscribe is harmless.
+
+#### Errors
+
+| Status | Body                           | When                |
+| ------ | ------------------------------ | ------------------- |
+| `400`  | `{ "error": "invalid_token" }` | Token is malformed. |
+
 ---
 
 ## Admin
+
+### `GET /v1/admin/overview`
+
+Returns queue counts and the oldest item in each watched queue. This endpoint
+requires **Admin signature** authentication.
+
+#### Authentication
+
+Requires `x-admin-address`, `x-admin-signature`, and `x-admin-timestamp`.
+
+#### Sample Response (`200 OK`)
+
+```json
+{
+  "pendingApplications": {
+    "count": 3,
+    "oldest": {
+      "id": "e1a2b3c4-5678-49ab-8cde-0987654321ab",
+      "name": "Clean Water Initiative",
+      "createdAt": "2026-12-17T13:00:00.000Z"
+    }
+  },
+  "unresolvedDeadLetters": {
+    "count": 1,
+    "oldest": {
+      "id": "de4f5a67-89bc-40de-a123-456789abcdef",
+      "eventId": "stream.created-123",
+      "createdAt": "2026-12-17T12:00:00.000Z"
+    }
+  },
+  "failedWebhookDeliveries": {
+    "count": 2,
+    "oldest": {
+      "id": "aa1111bb-2222-4333-8444-555555555555",
+      "channel": "notification",
+      "eventType": "stream.created",
+      "createdAt": "2026-12-17T11:00:00.000Z"
+    }
+  }
+}
+```
+
+When a queue is empty, `oldest` is `null`.
+
+#### Errors
+
+| Status | Body                                 | When                                                  |
+| ------ | ------------------------------------ | ----------------------------------------------------- |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers. |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.               |
+
+### `GET /v1/admin/notification-endpoints`
+
+Lists configured notification endpoints. Secret values are not returned.
+
+#### Authentication
+
+Requires **Admin signature** headers.
+
+#### Sample Response (`200 OK`)
+
+```json
+[
+  {
+    "id": "e1a2b3c4-5678-49ab-8cde-0987654321ab",
+    "url": "https://hooks.example.org/streamgive",
+    "eventTypes": ["stream.created", "stream.withdrawn"],
+    "enabled": true,
+    "createdAt": "2026-12-01T10:00:00.000Z",
+    "updatedAt": "2026-12-17T13:00:00.000Z",
+    "previousSecretExpiresAt": null
+  }
+]
+```
+
+#### Errors
+
+| Status | Body                                 | When                                                  |
+| ------ | ------------------------------------ | ----------------------------------------------------- |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers. |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.               |
+
+### `POST /v1/admin/notification-endpoints`
+
+Creates a webhook notification endpoint.
+
+#### Authentication
+
+Requires **Admin signature** headers.
+
+#### Request Body
+
+| Field        | Type       | Constraints / Description                          |
+| ------------ | ---------- | -------------------------------------------------- |
+| `url`        | `string`   | Safe HTTP(S) webhook URL, maximum 2048 characters. |
+| `secret`     | `string`   | Signing secret, 1–4096 characters.                 |
+| `eventTypes` | `string[]` | Subscribed notification event types.               |
+| `enabled`    | `boolean`  | Optional; defaults to `true`.                      |
+
+Unknown fields are rejected.
+
+```json
+{
+  "url": "https://hooks.example.org/streamgive",
+  "secret": "replace-with-a-long-random-secret",
+  "eventTypes": ["stream.created", "stream.withdrawn"],
+  "enabled": true
+}
+```
+
+#### Sample Response (`201 Created`)
+
+Returns the public endpoint shape, including `id`, `url`, `eventTypes`,
+`enabled`, timestamps, and `previousSecretExpiresAt`. The secret is never returned.
+
+#### Errors
+
+| Status | Body                                 | When                                                  |
+| ------ | ------------------------------------ | ----------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }`     | Invalid body or unsafe webhook URL.                   |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers. |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.               |
+
+### `POST /v1/admin/notification-endpoints/:id/test`
+
+Sends a signed `ping` event to one endpoint. The ping is not retried and is not
+recorded as a normal delivery.
+
+#### Authentication
+
+Requires **Admin signature** headers.
+
+#### Path Parameters
+
+| Parameter | Type            | Description               |
+| --------- | --------------- | ------------------------- |
+| `id`      | `string` (UUID) | Notification endpoint ID. |
+
+#### Sample Response (`200 OK`)
+
+```json
+{
+  "ok": true,
+  "statusCode": 204,
+  "latencyMs": 42,
+  "deliveryId": "f1e2d3c4-b5a6-4789-8abc-def012345678"
+}
+```
+
+On failure, `ok` is `false` and an `error` string may be included.
+
+#### Errors
+
+| Status | Body                                 | When                                                  |
+| ------ | ------------------------------------ | ----------------------------------------------------- |
+| `400`  | `{ "error": "invalid_request" }`     | Invalid endpoint UUID.                                |
+| `401`  | `{ "error": "unauthorized" }`        | Missing, expired, or invalid admin signature headers. |
+| `404`  | `{ "error": "not_found" }`           | Notification endpoint does not exist.                 |
+| `503`  | `{ "error": "service_unavailable" }` | Database or admin verifier unavailable.               |
 
 ### `PATCH /v1/admin/notification-endpoints/:id`
 

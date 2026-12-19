@@ -15,6 +15,7 @@ import {
   symbolScVal,
   u64ScVal,
 } from '../helpers/events.js';
+import { DONATION_VAULT_TOPICS } from '../../src/indexer/topics.js';
 
 const required = () => [
   addressScVal(fakeAddress('A')),
@@ -25,7 +26,10 @@ const required = () => [
 ];
 
 const created = (id: bigint, ...extra: xdr.ScVal[]) =>
-  makeEvent([symbolScVal('created'), u64ScVal(id)], xdr.ScVal.scvVec([...required(), ...extra]));
+  makeEvent(
+    [symbolScVal(DONATION_VAULT_TOPICS.created), u64ScVal(id)],
+    xdr.ScVal.scvVec([...required(), ...extra]),
+  );
 
 describe('stream memo and delayed start from the created event', () => {
   afterEach(async () => {
