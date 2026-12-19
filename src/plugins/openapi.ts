@@ -119,6 +119,33 @@ export const openApiPlugin = fp(function openApiPlugin(app: FastifyInstance) {
           properties: { id: { type: 'string', format: 'uuid' } },
           required: ['id'],
         },
+        response: {
+          200: {
+            type: 'object',
+            additionalProperties: true,
+            properties: {
+              metadataUri: {
+                type: 'string',
+                nullable: true,
+                description:
+                  "Metadata URI from the registry's `metadata` event; null until one is seen.",
+              },
+              categories: {
+                type: 'array',
+                items: { type: 'string' },
+                nullable: true,
+                description:
+                  "Categories from the registry's `catset` event; null until one is seen.",
+              },
+              countryCode: {
+                type: 'string',
+                nullable: true,
+                description:
+                  "Two-letter country code from the registry's `cntrycode` event; null until one is seen.",
+              },
+            },
+          },
+        },
       },
       '/v1/donors/:address/ngos': {
         tags: ['Donors'],

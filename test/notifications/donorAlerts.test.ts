@@ -8,7 +8,9 @@ vi.mock('../../src/db.js', () => ({
       upsert: vi.fn(),
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
+      findMany: vi.fn(),
     },
+    stream: { findUnique: vi.fn() },
   },
 }));
 vi.mock('../../src/logger.js', () => ({
@@ -16,8 +18,10 @@ vi.mock('../../src/logger.js', () => ({
 }));
 
 import { prisma } from '../../src/db.js';
+import { logger } from '../../src/logger.js';
 import {
   confirmDonorEmailAlert,
+  notifyDonorAlerts,
   registerDonorEmailAlert,
   unsubscribeDonorEmailAlert,
 } from '../../src/notifications/donorAlerts.js';
@@ -26,6 +30,8 @@ const findUnique = prisma.donorEmailAlert.findUnique as unknown as Mock;
 const upsert = prisma.donorEmailAlert.upsert as unknown as Mock;
 const updateMany = prisma.donorEmailAlert.updateMany as unknown as Mock;
 const deleteMany = prisma.donorEmailAlert.deleteMany as unknown as Mock;
+const findMany = prisma.donorEmailAlert.findMany as unknown as Mock;
+const findStream = prisma.stream.findUnique as unknown as Mock;
 
 const DONOR_ADDRESS = 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7';
 const ENV_KEYS = ['RESEND_API_KEY', 'NOTIFY_EMAIL_FROM', 'API_PUBLIC_URL'] as const;
@@ -51,6 +57,8 @@ describe('donor email alerts', () => {
     updateMany.mockResolvedValue({ count: 1 });
     deleteMany.mockResolvedValue({ count: 1 });
     fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    findStream.mockResolvedValue(null);
+    findMany.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -196,6 +204,129 @@ describe('donor email alerts', () => {
       expect(deleteMany).toHaveBeenCalledTimes(2);
       expect(deleteMany).toHaveBeenNthCalledWith(1, { where: { unsubscribeToken: token } });
       expect(deleteMany).toHaveBeenNthCalledWith(2, { where: { unsubscribeToken: token } });
+    });
+  });
+  describe('notifyDonorAlerts', () => {
+    const streamCreated = {
+      type: 'stream_created',
+      eventId: 'event-1',
+      streamId: '42',
+      donorAddress: DONOR_ADDRESS,
+      ngoId: 'ngo-1',
+    } as const;
+
+    beforeEach(() => {
+      findStream.mockResolvedValue({
+        onChainId: 42n,
+        donor: { address: DONOR_ADDRESS },
+        ngo: { name: 'Red Cross', displayName: null },
+      });
+    });
+
+    it('emails a verified subscriber a summary and an unsubscribe link', async () => {
+      findMany.mockResolvedValue([
+        { email: 'donor@example.com', unsubscribeToken: 'unsub-token-1' },
+      ]);
+
+      await notifyDonorAlerts(streamCreated);
+
+      expect(findStream).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { onChainId: 42n } }),
+      );
+      expect(findMany).toHaveBeenCalledWith({
+        where: { donorAddress: DONOR_ADDRESS, verifiedAt: { not: null } },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://api.resend.com/emails');
+      const payload = JSON.parse(init.body as string) as {
+        to: string[];
+        subject: string;
+        text: string;
+        headers: Record<string, string>;
+      };
+      const stop =
+        'https://api.streamgive.test/v1/donor-email-alerts/unsubscribe?token=unsub-token-1';
+      expect(payload.to).toEqual(['donor@example.com']);
+      expect(payload.subject).toBe('StreamGive: stream #42 was created');
+      expect(payload.text).toContain('Your stream #42 to Red Cross was created.');
+      expect(payload.text).toContain(stop);
+      expect(payload.headers['List-Unsubscribe']).toBe(`<${stop}>`);
+    });
+
+    it('words a cancelled stream as ended and prefers the NGO display name', async () => {
+      findStream.mockResolvedValue({
+        onChainId: 42n,
+        donor: { address: DONOR_ADDRESS },
+        ngo: { name: 'Red Cross', displayName: 'Red Cross Nigeria' },
+      });
+      findMany.mockResolvedValue([
+        { email: 'donor@example.com', unsubscribeToken: 'unsub-token-1' },
+      ]);
+
+      await notifyDonorAlerts({ ...streamCreated, type: 'stream_cancelled' });
+
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const payload = JSON.parse(init.body as string) as { subject: string; text: string };
+      expect(payload.subject).toBe('StreamGive: stream #42 has ended');
+      expect(payload.text).toContain('Your stream #42 to Red Cross Nigeria has ended.');
+    });
+
+    it('sends nothing when the donor has no verified subscriber', async () => {
+      // The query only asks for verified rows, so an unverified address never comes back.
+      findMany.mockResolvedValue([]);
+
+      await notifyDonorAlerts(streamCreated);
+
+      expect(findMany).toHaveBeenCalledWith({
+        where: { donorAddress: DONOR_ADDRESS, verifiedAt: { not: null } },
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('does not throw and keeps alerting the other subscribers when the provider fails', async () => {
+      findMany.mockResolvedValue([
+        { email: 'first@example.com', unsubscribeToken: 'unsub-1' },
+        { email: 'second@example.com', unsubscribeToken: 'unsub-2' },
+      ]);
+      fetchMock
+        .mockResolvedValueOnce(new Response('bad gateway', { status: 502 }))
+        .mockRejectedValueOnce(new Error('network down'));
+
+      await expect(notifyDonorAlerts(streamCreated)).resolves.toBeUndefined();
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('logs and swallows a database failure', async () => {
+      findStream.mockRejectedValue(new Error('database unavailable'));
+
+      await expect(notifyDonorAlerts(streamCreated)).resolves.toBeUndefined();
+
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ err: expect.any(Error) }),
+        'donor email alerts failed',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('ignores other event types, an unknown stream and missing email settings', async () => {
+      await notifyDonorAlerts({
+        type: 'ngo_approved',
+        eventId: 'event-2',
+        ownerAddress: DONOR_ADDRESS,
+        ngoId: 'ngo-1',
+      });
+      expect(findStream).not.toHaveBeenCalled();
+
+      findStream.mockResolvedValue(null);
+      await notifyDonorAlerts(streamCreated);
+      expect(findMany).not.toHaveBeenCalled();
+
+      delete process.env.RESEND_API_KEY;
+      await notifyDonorAlerts(streamCreated);
+
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });

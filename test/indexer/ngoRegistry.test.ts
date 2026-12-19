@@ -6,7 +6,10 @@ import { prisma } from '../../src/db.js';
 import { handleNgoRegistryEvent } from '../../src/indexer/handlers/ngoRegistry.js';
 import { dispatchNotification } from '../../src/notifications/service.js';
 import { fakeAddress, resetDb } from '../helpers/db.js';
+import { nativeToScVal } from '@stellar/stellar-sdk';
+
 import { addressScVal, makeEvent, stringScVal, symbolScVal } from '../helpers/events.js';
+import { NGO_REGISTRY_TOPICS } from '../../src/indexer/topics.js';
 
 describe('handleNgoRegistryEvent', () => {
   afterEach(async () => {
@@ -18,7 +21,10 @@ describe('handleNgoRegistryEvent', () => {
     const owner = fakeAddress('A');
 
     await handleNgoRegistryEvent(
-      makeEvent([symbolScVal('register'), addressScVal(owner)], stringScVal('Red Cross')),
+      makeEvent(
+        [symbolScVal(NGO_REGISTRY_TOPICS.register), addressScVal(owner)],
+        stringScVal('Red Cross'),
+      ),
     );
 
     const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
@@ -35,7 +41,10 @@ describe('handleNgoRegistryEvent', () => {
 
   it('dispatches an ngo_registered notification on a register event', async () => {
     const owner = fakeAddress('E');
-    const event = makeEvent([symbolScVal('register'), addressScVal(owner)], stringScVal('Oxfam'));
+    const event = makeEvent(
+      [symbolScVal(NGO_REGISTRY_TOPICS.register), addressScVal(owner)],
+      stringScVal('Oxfam'),
+    );
 
     await handleNgoRegistryEvent(event);
 
@@ -55,7 +64,7 @@ describe('handleNgoRegistryEvent', () => {
     await prisma.ngo.create({ data: { ownerAddress: owner, name: 'Doctors Without Borders' } });
 
     await handleNgoRegistryEvent(
-      makeEvent([symbolScVal('approved'), addressScVal(owner)], stringScVal('')),
+      makeEvent([symbolScVal(NGO_REGISTRY_TOPICS.approved), addressScVal(owner)], stringScVal('')),
     );
 
     const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
@@ -74,7 +83,7 @@ describe('handleNgoRegistryEvent', () => {
     const ledgerClosedAt = '2026-11-01T12:00:00.000Z';
 
     await handleNgoRegistryEvent(
-      makeEvent([symbolScVal('approved'), addressScVal(owner)], stringScVal(''), {
+      makeEvent([symbolScVal(NGO_REGISTRY_TOPICS.approved), addressScVal(owner)], stringScVal(''), {
         ledgerClosedAt,
       }),
     );
@@ -82,7 +91,7 @@ describe('handleNgoRegistryEvent', () => {
     expect(ngo?.verifiedAt?.toISOString()).toBe(ledgerClosedAt);
 
     await handleNgoRegistryEvent(
-      makeEvent([symbolScVal('revoked'), addressScVal(owner)], stringScVal('')),
+      makeEvent([symbolScVal(NGO_REGISTRY_TOPICS.revoked), addressScVal(owner)], stringScVal('')),
     );
     ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
     expect(ngo?.verifiedAt).toBeNull();
@@ -95,7 +104,10 @@ describe('handleNgoRegistryEvent', () => {
     // updateMany (not update) is exactly for this case.
     await expect(
       handleNgoRegistryEvent(
-        makeEvent([symbolScVal('approved'), addressScVal(owner)], stringScVal('')),
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.approved), addressScVal(owner)],
+          stringScVal(''),
+        ),
       ),
     ).resolves.not.toThrow();
 
@@ -114,15 +126,19 @@ describe('handleNgoRegistryEvent', () => {
     await prisma.ngo.create({ data: { ownerAddress: owner, name: 'UNICEF' } });
 
     await handleNgoRegistryEvent(
-      makeEvent([symbolScVal('approved'), addressScVal(owner)], stringScVal('')),
+      makeEvent([symbolScVal(NGO_REGISTRY_TOPICS.approved), addressScVal(owner)], stringScVal('')),
     );
     let ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
     expect(ngo?.verified).toBe(true);
 
     const txHash = '1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef';
-    const event = makeEvent([symbolScVal('revoked'), addressScVal(owner)], stringScVal(''), {
-      txHash,
-    });
+    const event = makeEvent(
+      [symbolScVal(NGO_REGISTRY_TOPICS.revoked), addressScVal(owner)],
+      stringScVal(''),
+      {
+        txHash,
+      },
+    );
     await handleNgoRegistryEvent(event);
     ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
     expect(ngo?.verified).toBe(false);
@@ -140,7 +156,10 @@ describe('handleNgoRegistryEvent', () => {
     const owner = fakeAddress('F');
     await prisma.ngo.create({ data: { ownerAddress: owner, name: 'Save the Whales' } });
 
-    const event = makeEvent([symbolScVal('approved'), addressScVal(owner)], stringScVal(''));
+    const event = makeEvent(
+      [symbolScVal(NGO_REGISTRY_TOPICS.approved), addressScVal(owner)],
+      stringScVal(''),
+    );
     await handleNgoRegistryEvent(event);
 
     const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
@@ -158,7 +177,10 @@ describe('handleNgoRegistryEvent', () => {
     const owner = fakeAddress('G');
     await prisma.ngo.create({ data: { ownerAddress: owner, name: 'Green Earth', verified: true } });
 
-    const event = makeEvent([symbolScVal('revoked'), addressScVal(owner)], stringScVal(''));
+    const event = makeEvent(
+      [symbolScVal(NGO_REGISTRY_TOPICS.revoked), addressScVal(owner)],
+      stringScVal(''),
+    );
     await handleNgoRegistryEvent(event);
 
     const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
@@ -169,6 +191,147 @@ describe('handleNgoRegistryEvent', () => {
       ownerAddress: owner,
       ngoId: ngo!.id,
       eventId: event.id,
+    });
+  });
+
+  describe('profile events', () => {
+    const categoriesScVal = (names: string[]) =>
+      nativeToScVal(names.map((name) => nativeToScVal(name, { type: 'symbol' })));
+
+    it('stores the metadata URI, categories and country code', async () => {
+      const owner = fakeAddress('H');
+      await prisma.ngo.create({ data: { ownerAddress: owner, name: 'Clean Water' } });
+
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.metadata), addressScVal(owner)],
+          stringScVal('ipfs://bafy-clean-water'),
+        ),
+      );
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.catset), addressScVal(owner)],
+          categoriesScVal(['water', 'health', 'water']),
+        ),
+      );
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.cntrycode), addressScVal(owner)],
+          stringScVal('ng'),
+        ),
+      );
+
+      const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
+      expect(ngo?.metadataUri).toBe('ipfs://bafy-clean-water');
+      expect(ngo?.categories).toEqual(['water', 'health']);
+      expect(ngo?.countryCode).toBe('NG');
+      // The profile events must not touch the registry state.
+      expect(ngo?.name).toBe('Clean Water');
+      expect(ngo?.verified).toBe(false);
+
+      const events = await prisma.streamEvent.findMany({
+        where: { type: { in: ['metadata', 'catset', 'cntrycode'] } },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(events.map((event) => event.type)).toEqual(['metadata', 'catset', 'cntrycode']);
+      expect(events[2].payload).toMatchObject({ ownerAddress: owner, countryCode: 'NG' });
+      expect(events[2].streamId).toBeNull();
+    });
+
+    it('replaces a stored value and clears it when the event is empty', async () => {
+      const owner = fakeAddress('I');
+      await prisma.ngo.create({
+        data: {
+          ownerAddress: owner,
+          name: 'Books For All',
+          metadataUri: 'ipfs://old',
+          categories: ['education'],
+          countryCode: 'GH',
+        },
+      });
+
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.metadata), addressScVal(owner)],
+          stringScVal('ipfs://new'),
+        ),
+      );
+      let ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
+      expect(ngo?.metadataUri).toBe('ipfs://new');
+
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.metadata), addressScVal(owner)],
+          stringScVal(''),
+        ),
+      );
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.catset), addressScVal(owner)],
+          categoriesScVal([]),
+        ),
+      );
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.cntrycode), addressScVal(owner)],
+          stringScVal(''),
+        ),
+      );
+
+      ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
+      expect(ngo?.metadataUri).toBeNull();
+      expect(ngo?.categories).toBeNull();
+      expect(ngo?.countryCode).toBeNull();
+    });
+
+    it('rejects a payload of the wrong shape without changing the NGO', async () => {
+      const owner = fakeAddress('J');
+      await prisma.ngo.create({
+        data: { ownerAddress: owner, name: 'Shelter Now', countryCode: 'KE' },
+      });
+
+      await expect(
+        handleNgoRegistryEvent(
+          makeEvent(
+            [symbolScVal(NGO_REGISTRY_TOPICS.cntrycode), addressScVal(owner)],
+            stringScVal('Kenya'),
+          ),
+        ),
+      ).rejects.toThrow('two letters');
+      await expect(
+        handleNgoRegistryEvent(
+          makeEvent(
+            [symbolScVal(NGO_REGISTRY_TOPICS.catset), addressScVal(owner)],
+            stringScVal('health'),
+          ),
+        ),
+      ).rejects.toThrow('list');
+      await expect(
+        handleNgoRegistryEvent(
+          makeEvent(
+            [symbolScVal(NGO_REGISTRY_TOPICS.metadata), addressScVal(owner)],
+            nativeToScVal(7),
+          ),
+        ),
+      ).rejects.toThrow('string');
+
+      const ngo = await prisma.ngo.findUnique({ where: { ownerAddress: owner } });
+      expect(ngo?.countryCode).toBe('KE');
+      expect(await prisma.streamEvent.count()).toBe(0);
+    });
+
+    it('is a no-op for an NGO that has not registered yet', async () => {
+      const owner = fakeAddress('K');
+
+      await handleNgoRegistryEvent(
+        makeEvent(
+          [symbolScVal(NGO_REGISTRY_TOPICS.cntrycode), addressScVal(owner)],
+          stringScVal('US'),
+        ),
+      );
+
+      expect(await prisma.ngo.findUnique({ where: { ownerAddress: owner } })).toBeNull();
+      expect(await prisma.streamEvent.count({ where: { type: 'cntrycode' } })).toBe(1);
     });
   });
 });
