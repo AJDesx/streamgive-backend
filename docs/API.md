@@ -74,21 +74,13 @@ METHOD:URL:TIMESTAMP:BODY_HASH
 
 ## HTTP error contract
 
-Errors are returned as JSON with a machine-readable `error` code, for example
-`{ "error": "invalid_idempotency_key" }`.
+Errors are JSON bodies of the form `{ "error": "<code>" }`. Besides the
+per-endpoint errors below, these codes can be returned by many routes.
 
-### Idempotency errors
-
-Routes that accept an optional `Idempotency-Key` header (currently
-`POST /v1/ngo-applications`) can return these codes. A retry with the same key
-and the same body replays the first response with an `idempotent-replayed: true`
-header instead of an error.
-
-| `error`                           | Status | When it is returned                                                                                                                                                                              |
-| --------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `invalid_idempotency_key`         | `400`  | The header is repeated, empty, longer than 255 characters, or contains anything other than visible ASCII characters (`!` to `~`, so no spaces).                                                  |
-| `idempotency_key_reused`          | `422`  | The key was already used within the last 24 hours with a different request body. Send a new key for a different request.                                                                         |
-| `idempotency_request_in_progress` | `409`  | A request with the same key and body is still running, or a concurrent request claimed the key first. Retry after a short delay; a request abandoned for more than one minute can be taken over. |
+| Status | Body                                       | When it is returned                                                                                                                                                                                    |
+| ------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `503`  | `{ "error": "maintenance" }`               | `MAINTENANCE_MODE` is on and the request is a write (any method other than `GET`, `HEAD` or `OPTIONS`). Sent with a `Retry-After: 300` header; reads keep working.                                     |
+| `503`  | `{ "error": "admin_auth_not_configured" }` | An admin route was called while no admin addresses are configured on the server (neither `ADMIN_ADDRESSES` nor `ADMIN_ADDRESS` is set), so no signature can be verified. This is a server setup error. |
 
 ---
 
