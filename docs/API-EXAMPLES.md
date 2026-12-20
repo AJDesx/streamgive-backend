@@ -37,6 +37,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [Donor email alerts](#donor-email-alerts)
 - [Admin dead letters](#admin-dead-letters)
 - [Admin notification logs](#admin-notification-logs)
+- [Admin NGOs](#admin-ngos)
 - [Conditional requests](#conditional-requests)
 
 ## Health, version and metrics
@@ -912,6 +913,66 @@ curl -s "$BASE/v1/admin/notification-logs?success=false&limit=20" \
   "nextCursor": null
 }
 ```
+
+## Admin NGOs
+
+These routes need admin signature headers (see
+[Admin dead letters](#admin-dead-letters)).
+
+### `GET /v1/ngos/all`
+
+Every NGO, including unverified ones. Optional: `limit`, `cursor`, `verified`
+(`true` or `false`) and `q` (name, display name or owner address).
+
+```bash
+curl -s "$BASE/v1/ngos/all?verified=false&limit=1" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+```json
+{
+  "ngos": [
+    {
+      "id": "49273d65-ba16-45f2-9fba-98b0fb8dddcd",
+      "ownerAddress": "GCATS5YOVB6ROX2WUNKGNQ2MP3GMXDMKSG2O4N5CLX3A6W4PZGZZI55U",
+      "name": "Education For All",
+      "displayName": null,
+      "verified": false,
+      "createdAt": "2026-11-25T12:19:44.567Z",
+      "updatedAt": "2026-11-25T12:19:44.567Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### `PATCH /v1/admin/ngos/{id}`
+
+Sets or clears (`null`) the NGO's public display name.
+
+```bash
+curl -s -X PATCH "$BASE/v1/admin/ngos/615297bf-55ff-48ef-a9fe-04ebde4ef80e" \
+  -H "Content-Type: application/json" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE" \
+  -d '{"displayName":"Clean Water"}'
+```
+
+```json
+{
+  "id": "615297bf-55ff-48ef-a9fe-04ebde4ef80e",
+  "ownerAddress": "GCFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVYOJR",
+  "name": "Clean Water",
+  "displayName": "Clean Water",
+  "verified": true,
+  "updatedAt": "2026-11-25T13:05:12.004Z"
+}
+```
+
+An unknown id returns `404 { "error": "not_found" }`.
 
 ## Conditional requests
 
