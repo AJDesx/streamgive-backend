@@ -36,6 +36,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [NGO applications](#ngo-applications)
 - [Donor email alerts](#donor-email-alerts)
 - [Admin dead letters](#admin-dead-letters)
+- [Admin notification logs](#admin-notification-logs)
 - [Conditional requests](#conditional-requests)
 
 ## Health, version and metrics
@@ -874,6 +875,41 @@ list. Resolving twice returns `409`:
 {
   "error": "dead_letter_already_resolved",
   "message": "Dead letter has already been resolved"
+}
+```
+
+## Admin notification logs
+
+### `GET /v1/admin/notification-logs`
+
+Notification delivery results, newest first. Needs admin signature headers
+(see [Admin dead letters](#admin-dead-letters)). Optional: `limit` (1 to 100),
+`cursor`, `eventType`, `channel` and `success` (`true` or `false`). Webhook
+URLs are redacted from `error`.
+
+```bash
+curl -s "$BASE/v1/admin/notification-logs?success=false&limit=20" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+```json
+{
+  "logs": [
+    {
+      "id": "3c9e2b1a-7d4f-4e8a-9b6c-5f0d1e2a3b4c",
+      "eventId": "0000123450-0000000001",
+      "eventType": "stream_created",
+      "channel": "webhook",
+      "success": false,
+      "error": "POST [redacted-url] returned 500",
+      "createdAt": "2026-11-25T12:19:44.634Z"
+    }
+  ],
+  "total": 1,
+  "hasMore": false,
+  "nextCursor": null
 }
 ```
 
