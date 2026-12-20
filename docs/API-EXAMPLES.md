@@ -3,7 +3,7 @@
 Copy-ready `curl` commands for every public endpoint, each with a short sample
 response. For parameters, error codes and full field lists, see the
 [API reference](API.md). Admin and owner routes need signed headers and are
-not listed here, except the [dead letter routes](#admin-dead-letters); see
+listed in the admin and owner sections near the end; see
 [Authentication](API.md#authentication) and `src/scripts/signAdminRequest.ts`.
 
 Set the base URL once:
@@ -39,6 +39,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [Admin notification logs](#admin-notification-logs)
 - [Admin NGOs](#admin-ngos)
 - [Admin application review](#admin-application-review)
+- [NGO owner](#ngo-owner)
 - [Conditional requests](#conditional-requests)
 
 ## Health, version and metrics
@@ -1061,6 +1062,82 @@ curl -s -X POST "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f/
 
 Both samples are shortened. An application that was already reviewed returns
 `409 { "error": "already_reviewed" }`.
+
+## NGO owner
+
+These routes need owner signature headers (`x-owner-address`,
+`x-owner-timestamp`, `x-owner-signature`) signed by the NGO's owner address,
+except `GET /v1/ngos/{id}/streams`, which is public.
+
+### `PATCH /v1/ngos/{id}/profile`
+
+Updates the public `description` and `website` of a verified NGO. Send
+`"website": null` to clear it.
+
+```bash
+curl -s -X PATCH "$BASE/v1/ngos/615297bf-55ff-48ef-a9fe-04ebde4ef80e/profile" \
+  -H "Content-Type: application/json" \
+  -H "x-owner-address: $OWNER_ADDRESS" \
+  -H "x-owner-timestamp: $OWNER_TIMESTAMP" \
+  -H "x-owner-signature: $OWNER_SIGNATURE" \
+  -d '{"description":"Clean water for rural communities.","website":"https://cleanwaterinitiative.example"}'
+```
+
+```json
+{
+  "id": "615297bf-55ff-48ef-a9fe-04ebde4ef80e",
+  "name": "Clean Water Initiative",
+  "description": "Clean water for rural communities.",
+  "website": "https://cleanwaterinitiative.example",
+  "profileUpdatedAt": "2026-11-25T13:15:00.000Z"
+}
+```
+
+A different signer returns `403 { "error": "forbidden" }`; an unverified NGO
+returns `403 { "error": "ngo_not_verified" }`.
+
+### `GET /v1/ngos/{id}/streams`
+
+Streams paying the NGO, newest first. Optional: `status`, `limit`, `cursor`.
+
+```bash
+curl -s "$BASE/v1/ngos/615297bf-55ff-48ef-a9fe-04ebde4ef80e/streams?status=ACTIVE&limit=1"
+```
+
+```json
+{
+  "streams": [
+    {
+      "id": "aeb4ecbc-6619-403b-92f7-76fad603949f",
+      "tokenAddress": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "rate": "50000000",
+      "balance": "2000000000",
+      "withdrawn": "250000000",
+      "status": "ACTIVE",
+      "onChainId": "2"
+    }
+  ],
+  "hasMore": true,
+  "nextCursor": "aeb4ecbc-6619-403b-92f7-76fad603949f"
+}
+```
+
+### `GET /v1/ngos/{id}/withdrawals.csv`
+
+Every withdrawal for the NGO as CSV. Save it with `-o`:
+
+```bash
+curl -s "$BASE/v1/ngos/615297bf-55ff-48ef-a9fe-04ebde4ef80e/withdrawals.csv" \
+  -H "x-owner-address: $OWNER_ADDRESS" \
+  -H "x-owner-timestamp: $OWNER_TIMESTAMP" \
+  -H "x-owner-signature: $OWNER_SIGNATURE" \
+  -o withdrawals.csv
+```
+
+```text
+eventId,streamId,tokenAddress,amount,ledger,txHash,withdrawnAt
+0000123460-0000000001,1,CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA,250000000,123460,<TRANSACTION_HASH>,2026-11-25T14:00:00.000Z
+```
 
 ## Conditional requests
 
