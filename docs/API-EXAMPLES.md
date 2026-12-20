@@ -38,6 +38,7 @@ Add `-i` to any command to see response headers such as `ETag`,
 - [Admin dead letters](#admin-dead-letters)
 - [Admin notification logs](#admin-notification-logs)
 - [Admin NGOs](#admin-ngos)
+- [Admin application review](#admin-application-review)
 - [Conditional requests](#conditional-requests)
 
 ## Health, version and metrics
@@ -973,6 +974,93 @@ curl -s -X PATCH "$BASE/v1/admin/ngos/615297bf-55ff-48ef-a9fe-04ebde4ef80e" \
 ```
 
 An unknown id returns `404 { "error": "not_found" }`.
+
+## Admin application review
+
+These routes need admin signature headers (see
+[Admin dead letters](#admin-dead-letters)).
+
+### `GET /v1/ngo-applications`
+
+Optional: `status` (`PENDING`, `APPROVED`, `REJECTED`, `WITHDRAWN`), `search`
+(name or contact email), `submittedAfter`, `submittedBefore`, `limit` and
+`offset`.
+
+```bash
+curl -s "$BASE/v1/ngo-applications?status=PENDING&limit=1" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE"
+```
+
+```json
+{
+  "applications": [
+    {
+      "id": "42e44fa3-cf3e-496b-bb5b-75b07c85410f",
+      "ownerAddress": "GDULJMXHZUJKYY5B43SZFRTFCHP6YBPEITFVTVYOS2W56MAVQE4CWQ3S",
+      "name": "Example Aid",
+      "contactEmail": "contact@example.org",
+      "status": "PENDING",
+      "emailVerifiedAt": "2026-11-25T12:22:10.000Z",
+      "createdAt": "2026-11-25T12:20:31.856Z"
+    }
+  ],
+  "total": 1,
+  "limit": 1,
+  "offset": 0
+}
+```
+
+### `POST /v1/ngo-applications/{id}/approve`
+
+The body is optional; `reviewNote` can be up to 2000 characters. The contact
+email must be verified first.
+
+```bash
+curl -s -X POST "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f/approve" \
+  -H "Content-Type: application/json" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE" \
+  -d '{"reviewNote":"Documents checked"}'
+```
+
+```json
+{
+  "id": "42e44fa3-cf3e-496b-bb5b-75b07c85410f",
+  "status": "APPROVED",
+  "reviewNote": "Documents checked",
+  "reviewedBy": "G...",
+  "reviewedAt": "2026-11-25T13:10:00.000Z"
+}
+```
+
+### `POST /v1/ngo-applications/{id}/reject`
+
+Takes the same optional body as approve.
+
+```bash
+curl -s -X POST "$BASE/v1/ngo-applications/42e44fa3-cf3e-496b-bb5b-75b07c85410f/reject" \
+  -H "Content-Type: application/json" \
+  -H "x-admin-address: $ADMIN_ADDRESS" \
+  -H "x-admin-timestamp: $ADMIN_TIMESTAMP" \
+  -H "x-admin-signature: $ADMIN_SIGNATURE" \
+  -d '{"reviewNote":"Missing registration details"}'
+```
+
+```json
+{
+  "id": "42e44fa3-cf3e-496b-bb5b-75b07c85410f",
+  "status": "REJECTED",
+  "reviewNote": "Missing registration details",
+  "reviewedBy": "G...",
+  "reviewedAt": "2026-11-25T13:10:00.000Z"
+}
+```
+
+Both samples are shortened. An application that was already reviewed returns
+`409 { "error": "already_reviewed" }`.
 
 ## Conditional requests
 
