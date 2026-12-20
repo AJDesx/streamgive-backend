@@ -82,6 +82,17 @@ per-endpoint errors below, these codes can be returned by many routes.
 | `503`  | `{ "error": "maintenance" }`               | `MAINTENANCE_MODE` is on and the request is a write (any method other than `GET`, `HEAD` or `OPTIONS`). Sent with a `Retry-After: 300` header; reads keep working.                                     |
 | `503`  | `{ "error": "admin_auth_not_configured" }` | An admin route was called while no admin addresses are configured on the server (neither `ADMIN_ADDRESSES` nor `ADMIN_ADDRESS` is set), so no signature can be verified. This is a server setup error. |
 
+Application and NGO owner routes also return these codes:
+
+| Status | Body | When it is returned |
+| ------ | ---- | ------------------- |
+| `403` | `{ "error": "ngo_not_verified" }` | An NGO owner calls an owner route before the NGO has been verified. |
+| `409` | `{ "error": "already_approved" }` | An NGO submits an application while its owner address already belongs to a verified NGO. |
+| `409` | `{ "error": "application_already_pending" }` | An NGO submits an application while another application for that owner address is pending. |
+| `409` | `{ "error": "already_reviewed" }` | An admin tries to approve or reject an application that has already been reviewed. |
+| `409` | `{ "error": "contact_email_unverified" }` | An admin tries to approve or reject an application before its contact email is verified. |
+| `409` | `{ "error": "not_pending" }` | An admin tries to remove an application that is no longer pending. |
+
 ---
 
 ## Donors

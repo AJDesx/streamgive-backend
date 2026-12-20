@@ -6,7 +6,7 @@ import { dispatchNotification } from '../../notifications/service.js';
 import { callContract } from '../../stellar/rpc.js';
 import { DONATION_VAULT_CONTRACT_ID } from '../contracts.js';
 import { recordDeadLetter } from '../deadLetter.js';
-import { reportUnhandledTopic } from '../topics.js';
+import { DONATION_VAULT_TOPICS as TOPICS, reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 type DonationDb = Pick<typeof prisma, 'donor' | 'ngo' | 'stream'>;
@@ -479,40 +479,28 @@ async function handleStreamRefresh(
  * unhandled for now (see comment below); any other topic is counted and
  * warned about once.
  */
+type DonationVaultHandler = (event: ContractEvent) => Promise<void>;
+
+/** Every supported donation-vault topic and the handler that processes it. */
+export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandler>> = {
+  [TOPICS.created]: handleStreamCreated,
+  [TOPICS.withdraw]: handleWithdraw,
+  [TOPICS.cancel]: handleCancel,
+  [TOPICS.pause]: handlePause,
+  [TOPICS.paused]: handlePause,
+  [TOPICS.resume]: handleResume,
+  [TOPICS.resumed]: handleResume,
+  topup: (event) => handleStreamRefresh(event, 'topup'),
+  ratemod: (event) => handleStreamRefresh(event, 'ratemod'),
+};
+
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {
   const [topicSymbol] = event.topic;
   const topic = scValToNative(topicSymbol) as string;
-
-  switch (topic) {
-    case TOPICS.created:
-      await handleStreamCreated(event);
-      break;
-    case TOPICS.withdraw:
-      await handleWithdraw(event);
-      break;
-    case TOPICS.cancel:
-      await handleCancel(event);
-      break;
-    case TOPICS.pause:
-    case TOPICS.paused:
-      await handlePause(event);
-      break;
-    case TOPICS.resume:
-    case TOPICS.resumed:
-      await handleResume(event);
-      break;
-    case 'topup':
-    case 'ratemod':
-      // Deliberately unhandled for now: both events only publish the new
-      // amount/rate, not how much accrued and settled to the NGO during
-      // the same call, so the new balance can't be reconstructed from the
-      // event payload alone without either a verified read-only contract
-      // call (get_stream) or duplicating the contract's accrual math here
-      // — both real work, tracked as follow-up rather than guessed at.
-      reportUnhandledTopic('donation_vault', topic);
-      break;
-    default:
-      reportUnhandledTopic('donation_vault', topic);
-      break;
+  const handler = DONATION_VAULT_HANDLERS[topic];
+  if (!handler) {
+    reportUnhandledTopic('donation_vault', topic);
+    return;
   }
+  await handler(event);
 }

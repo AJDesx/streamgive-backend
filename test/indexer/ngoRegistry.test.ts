@@ -39,6 +39,29 @@ describe('handleNgoRegistryEvent', () => {
     expect(streamEvent?.payload).toMatchObject({ ownerAddress: owner, name: 'Red Cross' });
   });
 
+  it('updates an NGO owner when ownaccpt is replayed', async () => {
+    const previousOwner = fakeAddress('J');
+    const newOwner = fakeAddress('K');
+    await prisma.ngo.create({
+      data: { ownerAddress: previousOwner, name: 'Community Trust', verified: true },
+    });
+    const event = makeEvent(
+      [symbolScVal('ownaccpt'), addressScVal(previousOwner)],
+      addressScVal(newOwner),
+      { id: 'ngo-owner-transfer-1' },
+    );
+
+    await handleNgoRegistryEvent(event);
+    await handleNgoRegistryEvent(event);
+
+    expect(await prisma.ngo.count()).toBe(1);
+    expect(await prisma.ngo.findUnique({ where: { ownerAddress: previousOwner } })).toBeNull();
+    expect(await prisma.ngo.findUnique({ where: { ownerAddress: newOwner } })).toMatchObject({
+      name: 'Community Trust',
+      verified: true,
+    });
+  });
+
   it('dispatches an ngo_registered notification on a register event', async () => {
     const owner = fakeAddress('E');
     const event = makeEvent(
