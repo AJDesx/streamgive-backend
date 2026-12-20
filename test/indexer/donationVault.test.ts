@@ -5,7 +5,10 @@ vi.mock('../../src/notifications/service.js', () => ({ dispatchNotification: vi.
 vi.mock('../../src/stellar/rpc.js', () => ({ callContract: vi.fn() }));
 
 import { prisma } from '../../src/db.js';
-import { handleDonationVaultEvent } from '../../src/indexer/handlers/donationVault.js';
+import {
+  DONATION_VAULT_HANDLERS,
+  handleDonationVaultEvent,
+} from '../../src/indexer/handlers/donationVault.js';
 import { handleNgoRegistryEvent } from '../../src/indexer/handlers/ngoRegistry.js';
 import { logger } from '../../src/logger.js';
 import { dispatchNotification } from '../../src/notifications/service.js';
@@ -427,14 +430,26 @@ describe('handleDonationVaultEvent', () => {
 
   it('dead-letters a topup event for an unknown stream', async () => {
     vi.mocked(callContract).mockResolvedValue({ balance: 1n, rate: 1n });
-
-    await handleDonationVaultEvent(
-      makeEvent([symbolScVal(DONATION_VAULT_TOPICS.topup), u64ScVal(999n)], i128ScVal(500n)),
+    const event = makeEvent(
+      [symbolScVal(DONATION_VAULT_TOPICS.topup), u64ScVal(999n)],
+      i128ScVal(500n),
+      { id: 'unknown-stream-topup' },
     );
+
+    await handleDonationVaultEvent(event);
+    await handleDonationVaultEvent(event);
 
     const deadLetter = await prisma.indexerDeadLetter.findFirst();
     expect(deadLetter?.error).toContain('unknown stream: 999');
+    expect(deadLetter?.attempts).toBe(2);
+    expect(await prisma.indexerDeadLetter.count()).toBe(1);
     expect(await prisma.streamEvent.count({ where: { type: 'topup' } })).toBe(0);
+  });
+
+  it('has an explicit handler for every known donation-vault topic', () => {
+    expect(Object.keys(DONATION_VAULT_HANDLERS).sort()).toEqual(
+      ['cancel', 'created', 'pause', 'paused', 'ratemod', 'resume', 'resumed', 'topup', 'withdraw'],
+    );
   });
 
   it('leaves a cancelled stream untouched on a topup event', async () => {

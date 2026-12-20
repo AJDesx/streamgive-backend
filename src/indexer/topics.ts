@@ -3,11 +3,42 @@ import { recordIndexerEventIgnored } from '../metrics.js';
 
 export type WatchedContractName = 'ngo_registry' | 'donation_vault';
 
+export const NGO_REGISTRY_TOPICS = {
+  register: 'register',
+  approved: 'approved',
+  renewed: 'renewed',
+  revoked: 'revoked',
+  metadata: 'metadata',
+  catset: 'catset',
+  cntrycode: 'cntrycode',
+} as const;
+
+export const DONATION_VAULT_TOPICS = {
+  created: 'created',
+  withdraw: 'withdraw',
+  cancel: 'cancel',
+  pause: 'pause',
+  paused: 'paused',
+  resume: 'resume',
+  resumed: 'resumed',
+  topup: 'topup',
+  ratemod: 'ratemod',
+} as const;
+
 // Every topic each contract publishes. When the contract gains an event, add
 // it here: test/indexer/topicCoverage.test.ts fails until the topic is either
 // handled or listed in the explicit ignore list below.
 export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = {
-  ngo_registry: ['register', 'approved', 'renewed', 'revoked'],
+  ngo_registry: [
+    'register',
+    'approved',
+    'renewed',
+    'revoked',
+    'metadata',
+    'catset',
+    'cntrycode',
+    'ownaccpt',
+  ],
   donation_vault: [
     'created',
     'withdraw',
@@ -22,15 +53,34 @@ export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = 
 };
 
 export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
-  ngo_registry: ['register', 'approved', 'renewed', 'revoked'],
-  donation_vault: ['created', 'withdraw', 'cancel', 'pause', 'paused', 'resume', 'resumed'],
+  ngo_registry: [
+    'register',
+    'approved',
+    'renewed',
+    'revoked',
+    'metadata',
+    'catset',
+    'cntrycode',
+    'ownaccpt',
+  ],
+  donation_vault: [
+    'created',
+    'withdraw',
+    'cancel',
+    'pause',
+    'paused',
+    'resume',
+    'resumed',
+    'topup',
+    'ratemod',
+  ],
 };
 
 // Topics we know about and deliberately do not index. These are counted but
 // never warned about.
 export const IGNORED_TOPICS: Record<WatchedContractName, readonly string[]> = {
   ngo_registry: [],
-  donation_vault: ['topup', 'ratemod'],
+  donation_vault: [],
 };
 
 const warnedTopics = new Set<string>();

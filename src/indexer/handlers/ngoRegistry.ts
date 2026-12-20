@@ -3,7 +3,7 @@ import { scValToNative } from '@stellar/stellar-sdk';
 import { prisma } from '../../db.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { dispatchNotification } from '../../notifications/service.js';
-import { reportUnhandledTopic } from '../topics.js';
+import { NGO_REGISTRY_TOPICS as TOPICS, reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
 
 /** Reads the optional expiry (seconds since the epoch) from an `approved`/`renewed` payload. */
@@ -75,6 +75,7 @@ const HANDLED_TOPICS = new Set([
   'catset',
   'cntrycode',
   'revoked',
+  'ownaccpt',
 ]);
 
 /**
@@ -158,6 +159,26 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
         eventId: event.id,
       });
     }
+    return;
+  }
+
+  if (topic === 'ownaccpt') {
+    const newOwnerAddress = scValToNative(event.value).toString();
+    await prisma.$transaction(async (tx) => {
+      await tx.ngo.updateMany({
+        where: { ownerAddress },
+        data: { ownerAddress: newOwnerAddress },
+      });
+      await tx.streamEvent.create({
+        data: {
+          type: topic,
+          streamId: null,
+          ledger: event.ledger,
+          txHash: event.txHash,
+          payload: { previousOwnerAddress: ownerAddress, ownerAddress: newOwnerAddress },
+        },
+      });
+    });
     return;
   }
 
