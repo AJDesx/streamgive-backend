@@ -16,10 +16,10 @@ database connection closes.
 
 ## Watched contracts
 
-| Env var                      | Purpose                                                          |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `NGO_REGISTRY_CONTRACT_ID`   | Tracks NGO registrations and admin approvals                     |
-| `DONATION_VAULT_CONTRACT_ID` | Tracks streaming donation lifecycle (create / withdraw / cancel) |
+| Env var                      | Purpose                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| `NGO_REGISTRY_CONTRACT_ID`   | Tracks NGO registrations and admin approvals                              |
+| `DONATION_VAULT_CONTRACT_ID` | Tracks streaming donation lifecycle (create / withdraw / cancel / rescue) |
 
 Both ids are optional. The indexer no-ops until at least one is set.
 
@@ -74,6 +74,7 @@ Handler: [`src/indexer/handlers/ngoRegistry.ts`](../src/indexer/handlers/ngoRegi
 | `created`    | Yes     | Upserts `donors` and `ngos` rows for the involved addresses (creating placeholders if unseen), then upserts a `streams` row with `status = ACTIVE`, initial `balance`, and `withdrawn = 0`. Writes a `StreamEvent` row (`type = 'created'`). Emits a `stream_created` webhook notification.                                                                                                                                                               |
 | `withdraw`   | Yes     | Subtracts the accrued amount from `streams.balance` and adds it to `streams.withdrawn`. No-ops if the stream row does not exist or is already `CANCELLED`. Writes a `StreamEvent` row (`type = 'withdraw'`). Emits a `stream_withdrawn` notification.                                                                                                                                                                                                     |
 | `cancel`     | Yes     | Adds the settled amount to `streams.withdrawn`, zeroes `balance` and `rate`, sets `status = CANCELLED`. No-ops if the stream row does not exist or is already `CANCELLED`. Writes a `StreamEvent` row (`type = 'cancel'`). Emits a `stream_cancelled` notification.                                                                                                                                                                                       |
+| `rescue`     | Yes     | Sets `status = CANCELLED`, clears `pausedAt`, and zeroes `balance` and `rate`. Keeps `withdrawn` unchanged and records the refund in a `rescue` event. Ignores duplicate closures and dead-letters unknown streams.                                                                                                                                                       |
 | `strmpause`  | Yes     | The contract's stream pause topic. The handler dispatches on `pause` and `paused` today, not `strmpause` (see the note below the table), so until the topic is aligned a real stream pause is ignored. When handled: sets `status = PAUSED` and `streams.pausedAt`; `updatedAt` is left as the settlement time. No-ops if the stream is unknown (dead letter) or not `ACTIVE`, so a replay writes nothing. Writes a `StreamEvent` row (`type = 'pause'`). |
 | `strmresume` | Yes     | The contract's stream resume topic. The handler dispatches on `resume` and `resumed` today, not `strmresume` (see the note below the table). When handled: sets `status = ACTIVE`, clears `pausedAt` and moves `updatedAt` forward by the paused time so the remaining time excludes it. No-ops if the stream is unknown (dead letter) or not `PAUSED`. Writes a `StreamEvent` row (`type = 'resume'`).                                                   |
 | `topup`      | Yes     | The event does not say how much accrued and settled during the call, so the stream is re-read with the read-only `get_stream` contract call and `streams.balance` and `streams.rate` are set from the result. No-ops for a `CANCELLED` stream; an unknown stream is dead-lettered. Writes a `StreamEvent` row (`type = 'topup'`) with the refreshed `balance` and `rate`.                                                                                 |
@@ -93,7 +94,6 @@ The handler ignores these topics without reading or writing anything, so they ne
 | `memoset`                                      | No      | A donor replaced a stream's memo. `streams.memo` is only set from `created`, so an edited memo is not reflected yet.          |
 | `reduce`                                       | No      | A donor returned unspent balance. `balance` is refreshed by the next `topup`, `ratemod` or `withdraw`, not by this event.     |
 | `transfer`                                     | No      | A stream moved to another NGO. `streams.ngoId` is not updated, so the stream stays under the original NGO.                    |
-| `rescue`                                       | No      | An admin rescued a stuck stream and refunded the donor. The stream row is not closed by this event.                           |
 | `sweep`                                        | No      | Surplus tokens swept to the treasury. Not stream state.                                                                       |
 | `payoutset`                                    | No      | An NGO payout address was set. Not stored.                                                                                    |
 | `treasset / treclr`                            | No      | Treasury address set or cleared. Contract configuration.                                                                      |
@@ -121,7 +121,7 @@ In addition to mutating state models (`ngos`, `donors`, `streams`), every handle
 creates an audit log entry in the `stream_events` table (`StreamEvent` Prisma model)
 in the same database transaction. Each row records:
 
-- `type`: The event topic (`register`, `approved`, `revoked`, `created`, `withdraw`, `cancel`, `topup`, `ratemod`).
+- `type`: The event topic (`register`, `approved`, `revoked`, `created`, `withdraw`, `cancel`, `rescue`, `topup`, `ratemod`).
 - `streamId`: The on-chain stream ID for donation-vault events, or `null` for ngo-registry events.
 - `ledger`: The ledger sequence number containing the event.
 - `txHash`: The transaction hash of the triggering transaction.
@@ -176,6 +176,7 @@ symbol in topic position 0.
 | donation-vault | `created`  | Position 1: stream ID (`u64`).            | Vector of five required values, in order: donor address (`ScAddress`), NGO address (`ScAddress`), token address (`ScAddress`), initial deposit (`i128`), and rate (`i128`), optionally followed by a memo (`string`, stored as `streams.memo`, capped at 256 characters) and a delayed start time (`u64` seconds, stored as `streams.startsAt`). Absent, empty or zero values are stored as `null`. |
 | donation-vault | `withdraw` | Position 1: stream ID (`u64`).            | Accrued amount (`i128`).                                                                                                                                                                                                                                                                                                                                                                            |
 | donation-vault | `cancel`   | Position 1: stream ID (`u64`).            | Vector of two values, in order: accrued amount (`i128`) and refund (`i128`).                                                                                                                                                                                                                                                                                                                        |
+| donation-vault | `rescue`   | Position 1: stream ID (`u64`).            | Refund amount (`i128`).                                                                                                                                                                                                                                                                                                                                                                             |
 
 These are the shapes the current handler code assumes, not runtime-enforced
 schemas. A mismatch can make `scValToNative`, destructuring, or a later
