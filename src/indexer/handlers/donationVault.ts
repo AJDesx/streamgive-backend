@@ -490,8 +490,6 @@ export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandl
   [TOPICS.paused]: handlePause,
   [TOPICS.resume]: handleResume,
   [TOPICS.resumed]: handleResume,
-  topup: (event) => handleStreamRefresh(event, 'topup'),
-  ratemod: (event) => handleStreamRefresh(event, 'ratemod'),
 };
 
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {

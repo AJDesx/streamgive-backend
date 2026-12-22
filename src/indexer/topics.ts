@@ -38,18 +38,10 @@ export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = 
     'catset',
     'cntrycode',
     'ownaccpt',
+    'removed',
+    'rejected',
   ],
-  donation_vault: [
-    'created',
-    'withdraw',
-    'cancel',
-    'pause',
-    'paused',
-    'resume',
-    'resumed',
-    'topup',
-    'ratemod',
-  ],
+  donation_vault: ['created', 'withdraw', 'cancel', 'pause', 'paused', 'resume', 'resumed'],
 };
 
 export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
@@ -62,6 +54,8 @@ export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
     'catset',
     'cntrycode',
     'ownaccpt',
+    'removed',
+    'rejected',
   ],
   donation_vault: [
     'created',
@@ -80,7 +74,7 @@ export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
 // never warned about.
 export const IGNORED_TOPICS: Record<WatchedContractName, readonly string[]> = {
   ngo_registry: [],
-  donation_vault: [],
+  donation_vault: ['topup', 'ratemod'],
 };
 
 const warnedTopics = new Set<string>();
