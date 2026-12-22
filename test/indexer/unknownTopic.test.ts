@@ -66,5 +66,4 @@ describe('unhandled event topics', () => {
 
     expect(warn).toHaveBeenCalledTimes(2);
   });
-
 });
