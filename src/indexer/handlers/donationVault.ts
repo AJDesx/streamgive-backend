@@ -1,8 +1,10 @@
-import { scValToNative } from '@stellar/stellar-sdk';
+import { nativeToScVal, scValToNative } from '@stellar/stellar-sdk';
 
 import { prisma } from '../../db.js';
 import { logger } from '../../logger.js';
 import { dispatchNotification } from '../../notifications/service.js';
+import { callContract } from '../../stellar/rpc.js';
+import { DONATION_VAULT_CONTRACT_ID } from '../contracts.js';
 import { recordDeadLetter } from '../deadLetter.js';
 import { DONATION_VAULT_TOPICS as TOPICS, reportUnhandledTopic } from '../topics.js';
 import type { ContractEvent } from '../worker.js';
@@ -411,11 +413,61 @@ async function handleResume(event: ContractEvent): Promise<void> {
  * event's topic to the handler for that on-chain event:
  * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
  * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
- * {@link handleResume}. `topup` and `ratemod` are deliberately
- * unhandled for now (see comment below); any other topic is counted and
- * warned about once.
+ * {@link handleResume}, and `topup`/`ratemod` → {@link handleStreamRefresh}.
  */
 type DonationVaultHandler = (event: ContractEvent) => Promise<void>;
+
+/** The fields of the contract's `get_stream` result used by this handler. */
+interface OnChainStream {
+  balance: bigint | number | string;
+  rate: bigint | number | string;
+}
+
+/**
+ * Refreshes stream balance and rate from chain state because the event payload
+ * does not include any accrued amount settled during the contract call.
+ */
+async function handleStreamRefresh(
+  event: ContractEvent,
+  type: typeof TOPICS.topup | typeof TOPICS.ratemod,
+): Promise<void> {
+  const [, streamIdVal] = event.topic;
+  const onChainId = scValToNative(streamIdVal) as bigint;
+  const onChain = await callContract<OnChainStream>(
+    event.contractId?.toString() || DONATION_VAULT_CONTRACT_ID,
+    'get_stream',
+    [nativeToScVal(onChainId, { type: 'u64' })],
+  );
+  const balance = BigInt(onChain.balance).toString();
+  const rate = BigInt(onChain.rate).toString();
+
+  await prisma.$transaction(async (tx) => {
+    const stream = await tx.stream.findUnique({ where: { onChainId } });
+    if (!stream) {
+      await deadLetterUnknownStream(event, onChainId, type);
+      return;
+    }
+
+    if (stream.status === 'CANCELLED') {
+      logger.warn(
+        { eventId: event.id, streamId: onChainId.toString() },
+        `ignoring ${type} event for a cancelled stream`,
+      );
+      return;
+    }
+
+    await tx.stream.update({ where: { onChainId }, data: { balance, rate } });
+    await tx.streamEvent.create({
+      data: {
+        type,
+        streamId: onChainId,
+        ledger: event.ledger,
+        txHash: event.txHash,
+        payload: { balance, rate },
+      },
+    });
+  });
+}
 
 /** Every supported donation-vault topic and the handler that processes it. */
 export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandler>> = {
@@ -426,6 +478,8 @@ export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandl
   [TOPICS.paused]: handlePause,
   [TOPICS.resume]: handleResume,
   [TOPICS.resumed]: handleResume,
+  [TOPICS.topup]: (event) => handleStreamRefresh(event, TOPICS.topup),
+  [TOPICS.ratemod]: (event) => handleStreamRefresh(event, TOPICS.ratemod),
 };
 
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {
