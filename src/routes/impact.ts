@@ -102,26 +102,35 @@ export async function impactRoutes(app: FastifyInstance): Promise<void> {
    * @auth Public
    * @returns 200 `{ totalCommitted: string, totalWithdrawn: string, activeStreams: number, verifiedNgoCount: number }`.
    */
-  app.get('/impact', async (request, reply) => {
-    const [streams, verifiedNgoCount] = await Promise.all([
-      prisma.stream.findMany({
-        select: { balance: true, withdrawn: true, status: true, tokenAddress: true },
-      }),
-      prisma.ngo.count({ where: { verified: true } }),
-    ]);
+  app.get(
+    '/impact',
+    {
+      schema: {
+        tags: ['Impact'],
+        summary: 'Get platform-wide impact totals',
+      },
+    },
+    async (request, reply) => {
+      const [streams, verifiedNgoCount] = await Promise.all([
+        prisma.stream.findMany({
+          select: { balance: true, withdrawn: true, status: true, tokenAddress: true },
+        }),
+        prisma.ngo.count({ where: { verified: true } }),
+      ]);
 
-    const totalCommitted = computeCommittedBigInt(streams);
-    const totalWithdrawn = computeWithdrawnBigInt(streams);
-    const activeStreams = streams.filter((s) => s.status === 'ACTIVE').length;
+      const totalCommitted = computeCommittedBigInt(streams);
+      const totalWithdrawn = computeWithdrawnBigInt(streams);
+      const activeStreams = streams.filter((s) => s.status === 'ACTIVE').length;
 
-    return sendPublicCacheable(request, reply, {
-      totalCommitted: totalCommitted.toString(),
-      committedByToken: committedTotalsByToken(streams),
-      totalWithdrawn: totalWithdrawn.toString(),
-      activeStreams,
-      verifiedNgoCount,
-    });
-  });
+      return sendPublicCacheable(request, reply, {
+        totalCommitted: totalCommitted.toString(),
+        committedByToken: committedTotalsByToken(streams),
+        totalWithdrawn: totalWithdrawn.toString(),
+        activeStreams,
+        verifiedNgoCount,
+      });
+    },
+  );
 
   /**
    * Per-day activity for one NGO, aggregated in SQL: new streams (by
