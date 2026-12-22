@@ -15,6 +15,7 @@ export const NGO_REGISTRY_TOPICS = {
 
 export const DONATION_VAULT_TOPICS = {
   created: 'created',
+  memoset: 'memoset',
   withdraw: 'withdraw',
   cancel: 'cancel',
   rescue: 'rescue',
@@ -44,6 +45,7 @@ export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = 
   ],
   donation_vault: [
     'created',
+    'memoset',
     'withdraw',
     'cancel',
     'rescue',
@@ -71,6 +73,7 @@ export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
   ],
   donation_vault: [
     'created',
+    'memoset',
     'withdraw',
     'cancel',
     'rescue',
