@@ -5,6 +5,7 @@ export type WatchedContractName = 'ngo_registry' | 'donation_vault';
 
 export const NGO_REGISTRY_TOPICS = {
   register: 'register',
+  unregist: 'unregist',
   approved: 'approved',
   renewed: 'renewed',
   revoked: 'revoked',
@@ -33,6 +34,7 @@ export const DONATION_VAULT_TOPICS = {
 export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = {
   ngo_registry: [
     'register',
+    'unregist',
     'approved',
     'renewed',
     'revoked',
@@ -61,6 +63,7 @@ export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = 
 export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
   ngo_registry: [
     'register',
+    'unregist',
     'approved',
     'renewed',
     'revoked',

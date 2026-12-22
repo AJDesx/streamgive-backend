@@ -69,6 +69,7 @@ function parseCountryCode(value: ContractEvent['value']): string | null {
 /** Topics this handler acts on; every other registry event is ignored. */
 const HANDLED_TOPICS = new Set([
   'register',
+  'unregist',
   'approved',
   'renewed',
   'metadata',
@@ -81,14 +82,15 @@ const HANDLED_TOPICS = new Set([
 ]);
 
 /**
- * Entry point for all ngo-registry contract events. Handles `register`,
- * `approved`, `renewed`, `revoked` and the profile events `metadata`,
- * `catset` and `cntrycode` from the same function.
+ * Entry point for all ngo-registry contract events.
  *
  * `register` — emitted when an NGO signs up. Writes: upserts the `ngo` row
  * for the owner address, creating it with `verified: false` or updating its
  * `name` if it already exists. Persists a `StreamEvent` row in the same
  * transaction, then emits an `ngo_registered` notification.
+ *
+ * `unregist` — removes an unverified NGO when the owner withdraws its
+ * registration. Retains NGOs referenced by any stream, including closed ones.
  *
  * `approved` — emitted when an admin approves a previously-registered NGO.
  * Writes: sets `verified: true` and `verifiedAt` (the ledger close time) on
@@ -181,6 +183,25 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
           ledger: event.ledger,
           txHash: event.txHash,
           payload: { previousOwnerAddress: ownerAddress, ownerAddress: newOwnerAddress },
+        },
+      });
+    });
+    return;
+  }
+
+  if (topic === 'unregist') {
+    await prisma.$transaction(async (tx) => {
+      await tx.ngo.deleteMany({
+        where: { ownerAddress, verified: false, streams: { none: {} } },
+      });
+
+      await tx.streamEvent.create({
+        data: {
+          type: topic,
+          streamId: null,
+          ledger: event.ledger,
+          txHash: event.txHash,
+          payload: { ownerAddress },
         },
       });
     });
