@@ -70,6 +70,7 @@ function parseCountryCode(value: ContractEvent['value']): string | null {
 const HANDLED_TOPICS = new Set([
   'register',
   'unregist',
+  'renamed',
   'approved',
   'renewed',
   'metadata',
@@ -83,6 +84,8 @@ const HANDLED_TOPICS = new Set([
 
 /**
  * Entry point for all ngo-registry contract events.
+ *
+ * `renamed` updates the registered name without changing the display name override.
  *
  * `register` — emitted when an NGO signs up. Writes: upserts the `ngo` row
  * for the owner address, creating it with `verified: false` or updating its
@@ -243,10 +246,22 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
-  if (topic === TOPICS.metadata || topic === TOPICS.catset || topic === TOPICS.cntrycode) {
+  if (
+    topic === TOPICS.renamed ||
+    topic === TOPICS.metadata ||
+    topic === TOPICS.catset ||
+    topic === TOPICS.cntrycode
+  ) {
     let data: Prisma.NgoUpdateManyMutationInput;
     let payload: Prisma.InputJsonObject;
-    if (topic === TOPICS.metadata) {
+    if (topic === TOPICS.renamed) {
+      const name: unknown = scValToNative(event.value);
+      if (typeof name !== 'string' || !name.trim()) {
+        throw new TypeError('NGO name must be a non-empty string');
+      }
+      data = { name };
+      payload = { ownerAddress, name };
+    } else if (topic === TOPICS.metadata) {
       const metadataUri = parseMetadataUri(event.value);
       data = { metadataUri };
       payload = { ownerAddress, metadataUri };
@@ -276,7 +291,7 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
-  if (topic === 'revoked' || topic === 'removed' || topic === 'rejected') {
+  if (topic === TOPICS.revoked || topic === TOPICS.removed || topic === TOPICS.rejected) {
     await prisma.$transaction(async (tx) => {
       await tx.ngo.updateMany({
         where: { ownerAddress },
@@ -294,14 +309,11 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
       });
     });
 
-    if (topic === 'rejected') return;
+    if (topic === TOPICS.rejected) return;
 
     const ngo = await prisma.ngo.findFirst({ where: { ownerAddress }, select: { id: true } });
     if (ngo) {
       dispatchNotification({ type: 'ngo_revoked', ownerAddress, ngoId: ngo.id, eventId: event.id });
     }
-    return;
   }
-
-  reportUnhandledTopic('ngo_registry', topic);
 }
