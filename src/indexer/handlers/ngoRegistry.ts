@@ -69,6 +69,8 @@ function parseCountryCode(value: ContractEvent['value']): string | null {
 /** Topics this handler acts on; every other registry event is ignored. */
 const HANDLED_TOPICS = new Set([
   'register',
+  'unregist',
+  'renamed',
   'approved',
   'renewed',
   'metadata',
@@ -81,14 +83,17 @@ const HANDLED_TOPICS = new Set([
 ]);
 
 /**
- * Entry point for all ngo-registry contract events. Handles `register`,
- * `approved`, `renewed`, `revoked` and the profile events `metadata`,
- * `catset` and `cntrycode` from the same function.
+ * Entry point for all ngo-registry contract events.
+ *
+ * `renamed` updates the registered name without changing the display name override.
  *
  * `register` — emitted when an NGO signs up. Writes: upserts the `ngo` row
  * for the owner address, creating it with `verified: false` or updating its
  * `name` if it already exists. Persists a `StreamEvent` row in the same
  * transaction, then emits an `ngo_registered` notification.
+ *
+ * `unregist` — removes an unverified NGO when the owner withdraws its
+ * registration. Retains NGOs referenced by any stream, including closed ones.
  *
  * `approved` — emitted when an admin approves a previously-registered NGO.
  * Writes: sets `verified: true` and `verifiedAt` (the ledger close time) on
@@ -187,6 +192,25 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
+  if (topic === 'unregist') {
+    await prisma.$transaction(async (tx) => {
+      await tx.ngo.deleteMany({
+        where: { ownerAddress, verified: false, streams: { none: {} } },
+      });
+
+      await tx.streamEvent.create({
+        data: {
+          type: topic,
+          streamId: null,
+          ledger: event.ledger,
+          txHash: event.txHash,
+          payload: { ownerAddress },
+        },
+      });
+    });
+    return;
+  }
+
   if (topic === TOPICS.approved || topic === TOPICS.renewed) {
     const verifiedUntil = parseVerifiedUntil(event.value);
     await prisma.$transaction(async (tx) => {
@@ -222,10 +246,22 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
-  if (topic === TOPICS.metadata || topic === TOPICS.catset || topic === TOPICS.cntrycode) {
+  if (
+    topic === TOPICS.renamed ||
+    topic === TOPICS.metadata ||
+    topic === TOPICS.catset ||
+    topic === TOPICS.cntrycode
+  ) {
     let data: Prisma.NgoUpdateManyMutationInput;
     let payload: Prisma.InputJsonObject;
-    if (topic === TOPICS.metadata) {
+    if (topic === TOPICS.renamed) {
+      const name: unknown = scValToNative(event.value);
+      if (typeof name !== 'string' || !name.trim()) {
+        throw new TypeError('NGO name must be a non-empty string');
+      }
+      data = { name };
+      payload = { ownerAddress, name };
+    } else if (topic === TOPICS.metadata) {
       const metadataUri = parseMetadataUri(event.value);
       data = { metadataUri };
       payload = { ownerAddress, metadataUri };
@@ -255,7 +291,7 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
     return;
   }
 
-  if (topic === 'revoked' || topic === 'removed' || topic === 'rejected') {
+  if (topic === TOPICS.revoked || topic === TOPICS.removed || topic === TOPICS.rejected) {
     await prisma.$transaction(async (tx) => {
       await tx.ngo.updateMany({
         where: { ownerAddress },
@@ -273,14 +309,11 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
       });
     });
 
-    if (topic === 'rejected') return;
+    if (topic === TOPICS.rejected) return;
 
     const ngo = await prisma.ngo.findFirst({ where: { ownerAddress }, select: { id: true } });
     if (ngo) {
       dispatchNotification({ type: 'ngo_revoked', ownerAddress, ngoId: ngo.id, eventId: event.id });
     }
-    return;
   }
-
-  reportUnhandledTopic('ngo_registry', topic);
 }

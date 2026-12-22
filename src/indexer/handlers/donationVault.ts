@@ -51,7 +51,7 @@ async function deadLetterUnknownStream(
 
 const MAX_MEMO_LENGTH = 256;
 
-/** The optional memo of a `created` event: a non-empty string or UTF-8 bytes, capped at 256 characters. */
+/** Both `created` and `memoset` store up to 256 characters, or null for an empty memo. */
 function parseMemo(value: unknown): string | null {
   const text =
     typeof value === 'string'
@@ -153,6 +153,41 @@ async function handleStreamCreated(event: ContractEvent): Promise<void> {
   });
 }
 
+async function handleMemoSet(event: ContractEvent): Promise<void> {
+  const onChainId = scValToNative(event.topic[1]) as bigint;
+  const value: unknown = scValToNative(event.value);
+  // The contract sends [old_memo, new_memo]. Only the new value replaces the stored memo.
+  const newMemo: unknown = Array.isArray(value) ? value[1] : value;
+  if (newMemo !== null && typeof newMemo !== 'string' && !(newMemo instanceof Uint8Array)) {
+    throw new TypeError('memoset requires a new memo');
+  }
+  const memo = parseMemo(newMemo);
+
+  await prisma.$transaction(async (tx) => {
+    const stream = await tx.stream.findUnique({ where: { onChainId } });
+    if (!stream) {
+      await recordDeadLetter(event, new Error(`unknown stream: ${onChainId}`));
+      return;
+    }
+    if (stream.status === 'CANCELLED' || stream.memo === memo) return;
+
+    // Editing a memo does not settle funds. Keep the remaining-time calculation intact.
+    await tx.stream.update({
+      where: { onChainId },
+      data: { memo, updatedAt: stream.updatedAt },
+    });
+    await tx.streamEvent.create({
+      data: {
+        type: 'memoset',
+        streamId: onChainId,
+        ledger: event.ledger,
+        txHash: event.txHash,
+        payload: { memo },
+      },
+    });
+  });
+}
+
 /**
  * Handles the donation-vault contract's `withdraw` event, emitted when
  * accrued funds are withdrawn to the NGO from an active stream.
@@ -233,37 +268,31 @@ async function handleWithdraw(event: ContractEvent): Promise<void> {
 }
 
 /**
- * Handles the donation-vault contract's `cancel` event, emitted when a
- * stream is cancelled, settling accrued funds to the NGO and refunding the
- * remaining balance to the donor.
- *
- * Writes: updates the matching `stream` row — adds the settled amount to
- * `withdrawn`, zeroes `balance` and `rate`, and sets `status` to
- * `CANCELLED`. Persists a `StreamEvent` row in the same transaction.
- * No-ops if the stream isn't known yet or already cancelled. Emits a `stream_cancelled`
- * notification.
- *
- * Cancel's payload carries both the settled amount and the refund, so —
- * like withdraw — the resulting state is fully determined by the event.
+ * Both `cancel` and `rescue` close the stream. A normal cancellation settles
+ * accrued funds to the NGO first. A rescue refunds the full remaining balance
+ * and carries only that refund as a single i128.
  */
-async function handleCancel(event: ContractEvent): Promise<void> {
+async function handleStreamClosed(event: ContractEvent, type: 'cancel' | 'rescue'): Promise<void> {
   const [, streamIdVal] = event.topic;
   const onChainId = scValToNative(streamIdVal) as bigint;
-  const [accrued, refund] = scValToNative(event.value) as [bigint, bigint];
+  const [accrued, refund] =
+    type === 'cancel'
+      ? (scValToNative(event.value) as [bigint, bigint])
+      : [0n, scValToNative(event.value) as bigint];
 
   let shouldNotify = false;
 
   await prisma.$transaction(async (tx) => {
     const stream = await tx.stream.findUnique({ where: { onChainId } });
     if (!stream) {
-      await deadLetterUnknownStream(event, onChainId, 'cancel');
+      await deadLetterUnknownStream(event, onChainId, type);
       return;
     }
 
     if (stream.status === 'CANCELLED') {
       logger.warn(
         { eventId: event.id, streamId: onChainId.toString() },
-        'ignoring duplicate cancel event for already cancelled stream',
+        `ignoring duplicate ${type} event for already cancelled stream`,
       );
       return;
     }
@@ -276,24 +305,25 @@ async function handleCancel(event: ContractEvent): Promise<void> {
         lastRate: stream.rate,
         rate: '0',
         status: 'CANCELLED',
+        pausedAt: null,
         updatedAt: new Date(event.ledgerClosedAt),
       },
     });
 
     await tx.streamEvent.create({
       data: {
-        type: TOPICS.cancel,
+        type,
         streamId: onChainId,
         ledger: event.ledger,
         txHash: event.txHash,
         payload: {
-          accrued: accrued.toString(),
+          ...(type === 'cancel' && { accrued: accrued.toString() }),
           refund: refund.toString(),
         },
       },
     });
 
-    shouldNotify = true;
+    shouldNotify = type === 'cancel';
   });
 
   if (shouldNotify) {
@@ -411,8 +441,8 @@ async function handleResume(event: ContractEvent): Promise<void> {
 /**
  * Entry point for all donation-vault contract events. Dispatches on the
  * event's topic to the handler for that on-chain event:
- * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
- * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
+ * `created` → {@link handleStreamCreated}, `memoset` → {@link handleMemoSet},
+ * `withdraw` → {@link handleWithdraw}, `cancel` and `rescue` → {@link handleStreamClosed}, `pause` → {@link handlePause}, `resume` →
  * {@link handleResume}, and `topup`/`ratemod` → {@link handleStreamRefresh}.
  */
 type DonationVaultHandler = (event: ContractEvent) => Promise<void>;
@@ -472,8 +502,10 @@ async function handleStreamRefresh(
 /** Every supported donation-vault topic and the handler that processes it. */
 export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandler>> = {
   [TOPICS.created]: handleStreamCreated,
+  [TOPICS.memoset]: handleMemoSet,
   [TOPICS.withdraw]: handleWithdraw,
-  [TOPICS.cancel]: handleCancel,
+  [TOPICS.cancel]: (event) => handleStreamClosed(event, 'cancel'),
+  [TOPICS.rescue]: (event) => handleStreamClosed(event, 'rescue'),
   [TOPICS.pause]: handlePause,
   [TOPICS.paused]: handlePause,
   [TOPICS.resume]: handleResume,
