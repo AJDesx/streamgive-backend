@@ -1077,6 +1077,10 @@
     },
     "/v1/impact": {
       "get": {
+        "summary": "Get platform-wide impact totals",
+        "tags": [
+          "Impact"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
@@ -1212,6 +1216,10 @@
     },
     "/v1/ngo-applications/challenge": {
       "post": {
+        "summary": "Create an NGO application challenge",
+        "tags": [
+          "NGO Applications"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
@@ -1221,6 +1229,10 @@
     },
     "/v1/ngo-applications": {
       "post": {
+        "summary": "Submit an NGO verification application",
+        "tags": [
+          "NGO Applications"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
@@ -1471,6 +1483,10 @@
     },
     "/v1/ngo-applications/{id}/withdraw": {
       "post": {
+        "summary": "Withdraw a pending NGO application",
+        "tags": [
+          "NGO Applications"
+        ],
         "parameters": [
           {
             "schema": {
@@ -1490,6 +1506,10 @@
     },
     "/v1/indexer/status": {
       "get": {
+        "summary": "Get indexer status",
+        "tags": [
+          "Indexer"
+        ],
         "responses": {
           "200": {
             "description": "Default Response"
