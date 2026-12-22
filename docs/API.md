@@ -84,14 +84,14 @@ per-endpoint errors below, these codes can be returned by many routes.
 
 Application and NGO owner routes also return these codes:
 
-| Status | Body | When it is returned |
-| ------ | ---- | ------------------- |
-| `403` | `{ "error": "ngo_not_verified" }` | An NGO owner calls an owner route before the NGO has been verified. |
-| `409` | `{ "error": "already_approved" }` | An NGO submits an application while its owner address already belongs to a verified NGO. |
-| `409` | `{ "error": "application_already_pending" }` | An NGO submits an application while another application for that owner address is pending. |
-| `409` | `{ "error": "already_reviewed" }` | An admin tries to approve or reject an application that has already been reviewed. |
-| `409` | `{ "error": "contact_email_unverified" }` | An admin tries to approve or reject an application before its contact email is verified. |
-| `409` | `{ "error": "not_pending" }` | An admin tries to remove an application that is no longer pending. |
+| Status | Body                                         | When it is returned                                                                        |
+| ------ | -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `403`  | `{ "error": "ngo_not_verified" }`            | An NGO owner calls an owner route before the NGO has been verified.                        |
+| `409`  | `{ "error": "already_approved" }`            | An NGO submits an application while its owner address already belongs to a verified NGO.   |
+| `409`  | `{ "error": "application_already_pending" }` | An NGO submits an application while another application for that owner address is pending. |
+| `409`  | `{ "error": "already_reviewed" }`            | An admin tries to approve or reject an application that has already been reviewed.         |
+| `409`  | `{ "error": "contact_email_unverified" }`    | An admin tries to approve or reject an application before its contact email is verified.   |
+| `409`  | `{ "error": "not_pending" }`                 | An admin tries to remove an application that is no longer pending.                         |
 
 ---
 

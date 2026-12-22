@@ -408,23 +408,24 @@ async function handleResume(event: ContractEvent): Promise<void> {
   });
 }
 
-/** The fields of the contract's `get_stream` result that the indexer stores. */
+/**
+ * Entry point for all donation-vault contract events. Dispatches on the
+ * event's topic to the handler for that on-chain event:
+ * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
+ * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
+ * {@link handleResume}, and `topup`/`ratemod` → {@link handleStreamRefresh}.
+ */
+type DonationVaultHandler = (event: ContractEvent) => Promise<void>;
+
+/** The fields of the contract's `get_stream` result used by this handler. */
 interface OnChainStream {
   balance: bigint | number | string;
   rate: bigint | number | string;
 }
 
 /**
- * Handles the donation-vault contract's `topup` and `ratemod` events.
- *
- * Neither event says how much accrued and settled to the NGO during the same
- * call, so the new balance and rate cannot be taken from the payload. Instead
- * the stream is read back with the read-only `get_stream` call and its
- * `balance` and `rate` are stored. Persists a `StreamEvent` row in the same
- * transaction. Idempotent: a replay re-reads the current on-chain state and
- * writes the same values, and an event for a `CANCELLED` stream changes
- * nothing. A failed contract read throws so the event is retried or
- * dead-lettered rather than skipped.
+ * Refreshes stream balance and rate from chain state because the event payload
+ * does not include any accrued amount settled during the contract call.
  */
 async function handleStreamRefresh(
   event: ContractEvent,
@@ -432,7 +433,6 @@ async function handleStreamRefresh(
 ): Promise<void> {
   const [, streamIdVal] = event.topic;
   const onChainId = scValToNative(streamIdVal) as bigint;
-
   const onChain = await callContract<OnChainStream>(
     event.contractId?.toString() || DONATION_VAULT_CONTRACT_ID,
     'get_stream',
@@ -457,7 +457,6 @@ async function handleStreamRefresh(
     }
 
     await tx.stream.update({ where: { onChainId }, data: { balance, rate } });
-
     await tx.streamEvent.create({
       data: {
         type,
@@ -470,17 +469,6 @@ async function handleStreamRefresh(
   });
 }
 
-/**
- * Entry point for all donation-vault contract events. Dispatches on the
- * event's topic to the handler for that on-chain event:
- * `created` → {@link handleStreamCreated}, `withdraw` → {@link handleWithdraw},
- * `cancel` → {@link handleCancel}, `pause` → {@link handlePause}, `resume` →
- * {@link handleResume}. `topup` and `ratemod` are deliberately
- * unhandled for now (see comment below); any other topic is counted and
- * warned about once.
- */
-type DonationVaultHandler = (event: ContractEvent) => Promise<void>;
-
 /** Every supported donation-vault topic and the handler that processes it. */
 export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandler>> = {
   [TOPICS.created]: handleStreamCreated,
@@ -490,8 +478,8 @@ export const DONATION_VAULT_HANDLERS: Readonly<Record<string, DonationVaultHandl
   [TOPICS.paused]: handlePause,
   [TOPICS.resume]: handleResume,
   [TOPICS.resumed]: handleResume,
-  topup: (event) => handleStreamRefresh(event, 'topup'),
-  ratemod: (event) => handleStreamRefresh(event, 'ratemod'),
+  [TOPICS.topup]: (event) => handleStreamRefresh(event, TOPICS.topup),
+  [TOPICS.ratemod]: (event) => handleStreamRefresh(event, TOPICS.ratemod),
 };
 
 export async function handleDonationVaultEvent(event: ContractEvent): Promise<void> {

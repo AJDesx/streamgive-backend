@@ -38,6 +38,8 @@ export const PUBLISHED_TOPICS: Record<WatchedContractName, readonly string[]> = 
     'catset',
     'cntrycode',
     'ownaccpt',
+    'removed',
+    'rejected',
   ],
   donation_vault: [
     'created',
@@ -62,6 +64,8 @@ export const HANDLED_TOPICS: Record<WatchedContractName, readonly string[]> = {
     'catset',
     'cntrycode',
     'ownaccpt',
+    'removed',
+    'rejected',
   ],
   donation_vault: [
     'created',

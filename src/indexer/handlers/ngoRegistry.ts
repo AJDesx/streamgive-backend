@@ -76,6 +76,8 @@ const HANDLED_TOPICS = new Set([
   'cntrycode',
   'revoked',
   'ownaccpt',
+  'removed',
+  'rejected',
 ]);
 
 /**
@@ -127,7 +129,10 @@ export async function handleNgoRegistryEvent(event: ContractEvent): Promise<void
   const topic = scValToNative(topicSymbol) as string;
   // Ignore unhandled topics before decoding the owner: many contract events
   // (`init`, `propadmin`, `regrpause`...) carry no owner topic value.
-  if (!HANDLED_TOPICS.has(topic)) return;
+  if (!HANDLED_TOPICS.has(topic)) {
+    reportUnhandledTopic('ngo_registry', topic);
+    return;
+  }
   const ownerAddress = scValToNative(ownerVal).toString();
 
   if (topic === TOPICS.register) {

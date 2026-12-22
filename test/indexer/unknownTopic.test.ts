@@ -66,13 +66,4 @@ describe('unhandled event topics', () => {
 
     expect(warn).toHaveBeenCalledTimes(2);
   });
-
-  it('counts deliberately ignored topics without warning', async () => {
-    const before = ignoredTotal('topup');
-
-    await handleDonationVaultEvent(makeEvent([symbolScVal('topup')], symbolScVal('x')));
-
-    expect(warn).not.toHaveBeenCalled();
-    expect(ignoredTotal('topup')).toBe(before + 1);
-  });
 });

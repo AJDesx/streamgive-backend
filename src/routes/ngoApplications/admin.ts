@@ -329,7 +329,13 @@ export async function ngoApplicationAdminRoutes(app: FastifyInstance): Promise<v
    */
   app.post(
     '/ngo-applications/:id/withdraw',
-    { preHandler: requireOwnerSignature },
+    {
+      preHandler: requireOwnerSignature,
+      schema: {
+        tags: ['NGO Applications'],
+        summary: 'Withdraw a pending NGO application',
+      },
+    },
     async (request, reply) => {
       const ownerAddress = request.headers['x-owner-address'];
       if (typeof ownerAddress !== 'string') {

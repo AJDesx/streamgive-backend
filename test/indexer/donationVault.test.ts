@@ -447,9 +447,17 @@ describe('handleDonationVaultEvent', () => {
   });
 
   it('has an explicit handler for every known donation-vault topic', () => {
-    expect(Object.keys(DONATION_VAULT_HANDLERS).sort()).toEqual(
-      ['cancel', 'created', 'pause', 'paused', 'ratemod', 'resume', 'resumed', 'topup', 'withdraw'],
-    );
+    expect(Object.keys(DONATION_VAULT_HANDLERS).sort()).toEqual([
+      'cancel',
+      'created',
+      'pause',
+      'paused',
+      'ratemod',
+      'resume',
+      'resumed',
+      'topup',
+      'withdraw',
+    ]);
   });
 
   it('leaves a cancelled stream untouched on a topup event', async () => {
